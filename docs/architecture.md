@@ -40,11 +40,12 @@ provider or session-command completion events. `runtime_ready` contains a
 redacted provider snapshot, provider choices, the executable command catalog,
 and any pending-approval lifecycle marker.
 
-The client writes a generated owner-only memory path and pending-approval path
-into the child environment. A new Ink launch receives a new session ID. A child
-restart in the same client retains those paths, so local session memory and an
-unexecuted approval remain associated with that UI without becoming global
-conversation state.
+By default, the client generates fresh owner-only session-memory and
+pending-approval paths and writes them into the child environment. Explicit
+`KAGENT_SESSION_MEMORY_PATH` and `KAGENT_PENDING_APPROVAL_PATH` values can reuse
+paths across launches or be managed by an embedding client. A child restart in
+the active Ink client retains the active paths, including any unexecuted
+approval state.
 
 ## One-shot automation path
 

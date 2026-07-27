@@ -1,4 +1,9 @@
+import re
 from pathlib import Path
+
+import tomli
+
+from kagent.cli.commands import runtime_session_commands
 
 CURRENT_PRODUCT_DOCS = (
     Path("README.md"),
@@ -54,7 +59,7 @@ def test_readme_documents_retained_local_product_capabilities():
         "approval",
         "cooperative cancellation",
         "steering",
-        "local session memory",
+        "session-memory",
         "KAGENT_HOME",
         "$PWD/.kagent",
         "kagent update --check",
@@ -72,19 +77,59 @@ def test_readme_documents_retained_local_product_capabilities():
 
 def test_readme_lists_only_retained_console_scripts():
     readme = Path("README.md").read_text()
-    console_scripts = {
+    documented_scripts = {
         line.removeprefix("- `").removesuffix("`")
         for line in readme.splitlines()
         if line.startswith("- `kagent") and line.endswith("`")
     }
-
-    assert console_scripts == {
+    configured_scripts = set(
+        tomli.loads(Path("pyproject.toml").read_text())["project"]["scripts"]
+    )
+    expected_scripts = {
         "kagent",
         "kagent-metrics",
         "kagent-release-manifest",
         "kagent-trace-prune",
         "kagent-trace-replay",
     }
+
+    assert configured_scripts == expected_scripts
+    assert documented_scripts == configured_scripts
+
+
+def test_readme_session_commands_match_the_runtime_catalog():
+    readme = Path("README.md").read_text()
+    command_sentence = re.search(
+        r"The supported Ink commands are (.*?)\.",
+        readme,
+        flags=re.DOTALL,
+    )
+
+    assert command_sentence is not None
+    documented_commands = set(re.findall(r"`([^`]+)`", command_sentence.group(1)))
+    configured_commands = {command.primary for command in runtime_session_commands()}
+    assert documented_commands == configured_commands
+
+
+def test_current_docs_distinguish_default_fresh_paths_from_explicit_reuse():
+    old_absolute_claims = (
+        "a new launch does not load another session's memory",
+        "A new Ink launch receives a new session ID.",
+        "each launch receives a new session memory and pending-approval path",
+        "Each Ink launch uses a fresh session ID",
+    )
+
+    for path in CURRENT_PRODUCT_DOCS:
+        content = path.read_text()
+        normalized = " ".join(content.split())
+        assert "KAGENT_SESSION_MEMORY_PATH" in content
+        assert "KAGENT_PENDING_APPROVAL_PATH" in content
+        assert "By default" in content
+        assert "across launches" in normalized
+        assert "child restart" in normalized
+        assert "active paths" in normalized
+        for claim in old_absolute_claims:
+            assert claim not in content
 
 
 def test_architecture_documents_only_the_interactive_and_one_shot_paths():

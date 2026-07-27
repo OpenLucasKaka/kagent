@@ -21,12 +21,16 @@ symlink files or parent directories. Reads and writes remain inside the active
 workspace boundary; reviewed patch operations record the affected paths and
 use transactional replacement where supported.
 
-Risky effects require approval by default. The prompt describes the action and
-target for workspace mutation, application or URL opening, bounded shell
-execution, and bounded network access without exposing raw internal tool input.
-Approval applies only to the named pending action. Rejection completes the
-request without executing it, and an interrupted approved action is not
-silently replayed when side-effect state is uncertain.
+Workspace mutations remain subject to path, transaction, and size constraints,
+but `apply_patch` and `workspace_write` are allowed by the default
+`RuntimePolicy` and do not inherently pause for approval. Tools outside the
+active allowlist, including `http_request`, `open_url`, `open_app`,
+`shell_command`, `workspace_restore`, and `revert_patch`, enter the approval
+flow when they are not in the active allowlist. The prompt describes the action
+and target without exposing raw internal tool input. Approval applies only to
+the named pending action. Rejection completes the request without executing it,
+and an interrupted approved action is not silently replayed when side-effect
+state is uncertain.
 
 ## Bounded shell and bounded network controls
 
@@ -69,17 +73,24 @@ The default user state is below `~/.kagent`:
 ~/.kagent/cache/npm-python/
 ```
 
-Set `KAGENT_HOME` to relocate the complete user-level boundary. State and trace
-directories are created or tightened to `0700`; private JSON files are written
-as `0600` through same-directory temporary files followed by atomic
-replacement. Readers reject non-regular files, symlink targets, and symlink
-parents. Generated trace names are sanitized before joining the configured
-directory.
+Set `KAGENT_HOME` to relocate the complete user-level boundary. By default, each
+Ink launch generates fresh session-memory and pending-approval paths. Explicit
+`KAGENT_SESSION_MEMORY_PATH` and `KAGENT_PENDING_APPROVAL_PATH` values can reuse
+paths across launches or be managed by an embedding client. A child restart in
+the active Ink client keeps the active paths. An approval marked as executing is
+not replayed automatically after interruption.
 
-Each Ink launch uses a fresh session ID, so it does not load another launch's
-memory. A child restart within the same Ink client keeps that session's explicit
-paths. Pending approvals are stored per session and an approval marked as
-executing is not replayed automatically after interruption.
+Session-memory and pending-approval readers and writers require owner-only
+state and reject symlink files and symlink parents. Their directories are
+created or tightened to `0700`, and private JSON state is written as `0600`
+through same-directory temporary files followed by atomic replacement.
+
+Trace persistence separately creates or tightens its output directory to
+`0700`, sanitizes generated names, writes an owner-only temporary file, and
+atomically replaces the final trace. `kagent-trace-replay` follows normal
+filesystem path resolution when reading a supplied file, so use it only with a
+trusted, owner-controlled path; it does not provide the session-state symlink
+checks described above.
 
 ## Managed runtime integrity
 

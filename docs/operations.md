@@ -67,8 +67,13 @@ Bare `kagent` in a TTY starts Ink. Confirm these boundaries during triage:
 - the npm launcher starts the UI;
 - Ink starts `kagent.cli.stdio_runtime` once for the session;
 - the child working directory is the directory where kagent was launched;
-- each launch receives a new session memory and pending-approval path;
+- default launches receive generated session-memory and pending-approval paths;
 - the transcript renders redacted JSONL events, not child stderr.
+
+By default, those paths are fresh for each Ink launch. Explicit
+`KAGENT_SESSION_MEMORY_PATH` and `KAGENT_PENDING_APPROVAL_PATH` values can reuse
+paths across launches or be managed by an embedding client. A child restart in
+the active Ink client keeps the active paths.
 
 Ctrl-C and Escape request cooperative cancellation. Submitting text during an
 active run queues latest-wins steering. Approval prompts accept or reject the

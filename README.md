@@ -85,11 +85,12 @@ The supported Ink commands are `/help`, `/pwd`, `/cd PATH`, `/status`,
 
 ## Local state and workspace
 
-Each Ink launch gets a new local session ID and an owner-only local session memory
-file under `~/.kagent/state/sessions/`. A child restart within that Ink
-session reuses the same path; a new launch does not load another session's
-memory. Memory is compacted as it grows and secrets are redacted before prompt
-reuse or persistence.
+By default, each Ink launch generates fresh owner-only session-memory and
+pending-approval paths below `~/.kagent/state/`. Explicit
+`KAGENT_SESSION_MEMORY_PATH` and `KAGENT_PENDING_APPROVAL_PATH` values can reuse
+paths across launches or be managed by an embedding client. A child restart
+within the active Ink client keeps the active paths. Memory is compacted as it
+grows and secrets are redacted before prompt reuse or persistence.
 
 The default user data layout is:
 
