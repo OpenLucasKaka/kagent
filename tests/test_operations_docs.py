@@ -46,3 +46,12 @@ def test_operations_runbook_documents_local_failure_triage():
     assert "owner-only" in runbook
     assert "--fail-on-errors" in runbook
     assert "--verify" in runbook
+
+
+def test_jsonl_startup_documents_success_and_initialization_failure_events():
+    runbook = Path("docs/operations.md").read_text()
+    normalized = " ".join(runbook.split())
+
+    assert "Successful initialization emits `runtime_ready` first" in normalized
+    assert "Initialization failure emits `runtime_unavailable` and exits" in normalized
+    assert "It emits `runtime_ready` first" not in runbook

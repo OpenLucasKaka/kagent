@@ -106,8 +106,9 @@ diagnostic boundary. Start it from an installed source checkout:
 .venv/bin/python -m kagent.cli.stdio_runtime
 ```
 
-It emits `runtime_ready` first. Send exactly one JSON object per line. Supported
-requests are:
+Successful initialization emits `runtime_ready` first. Initialization failure emits
+`runtime_unavailable` and exits. After a successful start, send exactly one JSON
+object per line. Supported requests are:
 
 ```json
 {"type":"run_request","goal":"draft a note","max_iterations":3}
