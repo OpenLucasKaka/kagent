@@ -147,10 +147,13 @@ move the complete config, state, and cache root. Important paths are:
 ~/.kagent/cache/npm-self-update.json
 ```
 
-The session files and trace files are owner-only. Their parent directories are
-created with restrictive permissions, writes use atomic replacement, and
-symlink layouts are rejected. Project runtime assets remain below the active
-workspace's `$PWD/.kagent` directory.
+Session-memory and pending-approval paths reject symlink files and parents,
+require owner-only existing state, and use restrictive directories plus atomic
+replacement. Trace persistence creates owner-only files atomically, but trace
+persistence and `kagent-trace-replay` should use trusted, owner-controlled paths:
+supplied trace directories and files may follow normal filesystem path
+resolution. Project runtime assets remain below the active workspace's
+`$PWD/.kagent` directory.
 
 ## Local trace retention and replay
 

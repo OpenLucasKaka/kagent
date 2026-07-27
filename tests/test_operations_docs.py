@@ -55,3 +55,17 @@ def test_jsonl_startup_documents_success_and_initialization_failure_events():
     assert "Successful initialization emits `runtime_ready` first" in normalized
     assert "Initialization failure emits `runtime_unavailable` and exits" in normalized
     assert "It emits `runtime_ready` first" not in runbook
+
+
+def test_local_state_docs_distinguish_symlink_protected_state_from_trace_paths():
+    runbook = Path("docs/operations.md").read_text()
+    normalized = " ".join(runbook.split())
+
+    assert (
+        "Session-memory and pending-approval paths reject symlink files and parents"
+        in normalized
+    )
+    assert "trusted, owner-controlled paths" in normalized
+    assert "normal filesystem path resolution" in normalized
+    assert "The session files and trace files are owner-only" not in runbook
+    assert "symlink layouts are rejected" not in runbook
