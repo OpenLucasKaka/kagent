@@ -59,16 +59,18 @@ function harness(overrides = {}) {
 });
 (0, node_test_1.default)("passes every non-empty argv to Python unchanged", async () => {
     for (const args of [["--classic"], ["run", "hello"], ["--version"]]) {
+        const snapshot = [...args];
         const pythonArgs = [];
         const context = harness({
             runPython(launchArgs) {
                 context.events.push("python");
-                pythonArgs.push(launchArgs);
+                pythonArgs.push([...launchArgs]);
             },
         });
         await launchKagent(args, context.deps);
         strict_1.default.deepEqual(context.events, ["python"]);
-        strict_1.default.deepEqual(pythonArgs, [args]);
+        strict_1.default.deepEqual(args, snapshot);
+        strict_1.default.deepEqual(pythonArgs, [snapshot]);
     }
 });
 (0, node_test_1.default)("runs bare non-TTY launches through Python", async () => {

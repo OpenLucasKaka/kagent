@@ -2864,20 +2864,47 @@ def test_npm_kagent_bin_reports_rejections_as_one_stderr_line(tmp_path):
         encoding="utf-8",
     )
     (lib_dir / "launcher.js").write_text(
-        'exports.launchKagent = async () => { throw new Error("react missing\\nstack"); };\n',
+        Path("npm/lib/launcher.js").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
+    (lib_dir / "ink-runner.js").write_text(
+        "exports.runKagentInk = async () => { "
+        'throw new Error("kagent: terminal UI unavailable: react missing"); };\n',
+        encoding="utf-8",
+    )
+    (lib_dir / "python-runner.js").write_text(
+        "exports.runPythonEntrypoint = async () => {};\n"
+        "exports._internals = { readUpdateState() {}, writeUpdateState() {} };\n",
+        encoding="utf-8",
+    )
+    (lib_dir / "update-manager.js").write_text(
+        "exports.checkForUpdate = async () => { throw new Error('unexpected update check'); };\n"
+        "exports.runUpgrade = async () => { throw new Error('unexpected upgrade'); };\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "package.json").write_text(
+        '{"name":"kagent-bin-test","version":"0.0.0"}\n',
+        encoding="utf-8",
+    )
+    script = """
+const binPath = process.argv[1];
+Object.defineProperty(process.stdin, "isTTY", {value: true});
+process.argv = [process.execPath, binPath];
+require(binPath);
+"""
 
     completed = subprocess.run(
-        [node, str(bin_dir / "kagent.js")],
+        [node, "-e", script, str(bin_dir / "kagent.js")],
         check=False,
         capture_output=True,
         text=True,
+        env={**os.environ, "KAGENT_NO_SELF_UPDATE": "1"},
     )
 
     assert completed.returncode == 1
     assert completed.stdout == ""
-    assert completed.stderr == "react missing stack\n"
+    assert completed.stderr == "kagent: terminal UI unavailable: react missing\n"
+    assert completed.stderr.count("kagent: terminal UI unavailable:") == 1
 
 
 def test_npm_ink_runner_uses_built_ink_app():

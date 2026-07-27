@@ -88,18 +88,20 @@ test("runs automatic preflight before the Ink UI", async () => {
 
 test("passes every non-empty argv to Python unchanged", async () => {
   for (const args of [["--classic"], ["run", "hello"], ["--version"]]) {
+    const snapshot = [...args];
     const pythonArgs: string[][] = [];
     const context = harness({
       runPython(launchArgs) {
         context.events.push("python");
-        pythonArgs.push(launchArgs);
+        pythonArgs.push([...launchArgs]);
       },
     });
 
     await launchKagent(args, context.deps);
 
     assert.deepEqual(context.events, ["python"]);
-    assert.deepEqual(pythonArgs, [args]);
+    assert.deepEqual(args, snapshot);
+    assert.deepEqual(pythonArgs, [snapshot]);
   }
 });
 
