@@ -21,149 +21,15 @@ rm -rf /tmp/kagent-pycache
 PYTHONPYCACHEPREFIX=/tmp/kagent-pycache PYTHONWARNINGS=ignore .venv/bin/python -m compileall -q src tests
 PYTHONWARNINGS=ignore .venv/bin/kagent --version >/tmp/kagent-entrypoint-version.json
 PYTHONWARNINGS=ignore .venv/bin/python -m kagent.cli --version >/tmp/kagent-version.json
-KAGENT_SERVICE_IDEMPOTENCY_CACHE_SIZE=17 \
-PYTHONWARNINGS=ignore \
-    .venv/bin/kagent-doctor \
-    --trace-dir /tmp/kagent-doctor-traces \
-    >/tmp/kagent-doctor.json
-grep '"idempotency_cache_size": "17"' /tmp/kagent-doctor.json >/dev/null
-grep '"runtime_policy"' /tmp/kagent-doctor.json >/dev/null
-grep '"effective_tool_policy_sha256"' /tmp/kagent-doctor.json >/dev/null
-if PYTHONWARNINGS=ignore .venv/bin/kagent-doctor --require-auth >/tmp/kagent-doctor-require-auth.json; then
-    echo "doctor --require-auth unexpectedly passed without auth token" >&2
-    exit 1
-fi
-if KAGENT_SERVICE_AUTH_TOKEN=release-gate-token-é \
-PYTHONWARNINGS=ignore \
-    .venv/bin/kagent-doctor --require-auth \
-    >/tmp/kagent-doctor-require-auth-unsafe-token.json; then
-    echo "doctor --require-auth unexpectedly passed with unsafe auth token" >&2
-    exit 1
-fi
-grep "auth_token_unsafe" \
-    /tmp/kagent-doctor-require-auth-unsafe-token.json >/dev/null
-if KAGENT_SERVICE_AUTH_TOKEN=replace-with-a-long-random-token \
-PYTHONWARNINGS=ignore \
-    .venv/bin/kagent-doctor --require-auth \
-    >/tmp/kagent-doctor-require-auth-placeholder-token.json; then
-    echo "doctor --require-auth unexpectedly passed with placeholder auth token" >&2
-    exit 1
-fi
-grep "auth_token_placeholder" \
-    /tmp/kagent-doctor-require-auth-placeholder-token.json >/dev/null
-KAGENT_SERVICE_AUTH_TOKEN=release-gate-token \
-KAGENT_SERVICE_RATE_LIMIT_PER_MINUTE=60 \
-KAGENT_SERVICE_MAX_CONCURRENT_RUNS=4 \
-KAGENT_SERVICE_PROTECT_DIAGNOSTICS=true \
-PYTHONWARNINGS=ignore \
-    .venv/bin/kagent-doctor --production \
-    --trace-dir /tmp/kagent-doctor-production-traces \
-    >/tmp/kagent-doctor-production.json
-if KAGENT_SERVICE_AUTH_TOKEN=replace-with-a-long-random-token \
-KAGENT_SERVICE_RATE_LIMIT_PER_MINUTE=60 \
-KAGENT_SERVICE_MAX_CONCURRENT_RUNS=4 \
-KAGENT_SERVICE_PROTECT_DIAGNOSTICS=true \
-PYTHONWARNINGS=ignore \
-    .venv/bin/kagent-doctor --production \
-    --trace-dir /tmp/kagent-doctor-placeholder-token-production-traces \
-    >/tmp/kagent-doctor-placeholder-token-production.json; then
-    echo "doctor --production unexpectedly passed with placeholder auth token" >&2
-    exit 1
-fi
-if KAGENT_SERVICE_AUTH_TOKEN=release-gate-token-é \
-KAGENT_SERVICE_RATE_LIMIT_PER_MINUTE=60 \
-KAGENT_SERVICE_MAX_CONCURRENT_RUNS=4 \
-KAGENT_SERVICE_PROTECT_DIAGNOSTICS=true \
-PYTHONWARNINGS=ignore \
-    .venv/bin/kagent-doctor --production \
-    --trace-dir /tmp/kagent-doctor-unsafe-token-production-traces \
-    >/tmp/kagent-doctor-unsafe-token-production.json; then
-    echo "doctor --production unexpectedly passed with unsafe auth token" >&2
-    exit 1
-fi
-grep "auth_token_unsafe" \
-    /tmp/kagent-doctor-unsafe-token-production.json >/dev/null
-if KAGENT_SERVICE_AUTH_TOKEN=release-gate-token \
-KAGENT_SERVICE_RATE_LIMIT_PER_MINUTE=60 \
-KAGENT_SERVICE_MAX_CONCURRENT_RUNS=4 \
-KAGENT_SERVICE_PROTECT_DIAGNOSTICS=true \
-KAGENT_SERVICE_ALLOW_FULL_TRACE_RESPONSE=true \
-PYTHONWARNINGS=ignore \
-    .venv/bin/kagent-doctor --production \
-    --trace-dir /tmp/kagent-doctor-full-trace-production-traces \
-    >/tmp/kagent-doctor-full-trace-production.json; then
-    echo "doctor --production unexpectedly passed with full trace responses enabled" >&2
-    exit 1
-fi
-KAGENT_SERVICE_AUTH_TOKEN=release-gate-token \
-KAGENT_SERVICE_RATE_LIMIT_PER_MINUTE=60 \
-KAGENT_SERVICE_MAX_CONCURRENT_RUNS=4 \
-KAGENT_SERVICE_PROTECT_DIAGNOSTICS=true \
-KAGENT_SERVICE_RUNTIME_MAX_ITERATIONS=2 \
-KAGENT_LLM_BASE_URL=configured-provider-base \
-KAGENT_LLM_API_KEY=x \
-KAGENT_LLM_MODEL=agent-runtime-model \
-PYTHONWARNINGS=ignore \
-    .venv/bin/kagent-doctor --production \
-    --require-runtime-provider \
-    --trace-dir /tmp/kagent-doctor-runtime-provider-traces \
-    >/tmp/kagent-doctor-runtime-provider.json
-if KAGENT_SERVICE_AUTH_TOKEN=release-gate-token \
-KAGENT_SERVICE_RATE_LIMIT_PER_MINUTE=60 \
-KAGENT_SERVICE_MAX_CONCURRENT_RUNS=4 \
-KAGENT_SERVICE_PROTECT_DIAGNOSTICS=true \
-KAGENT_SERVICE_RUNTIME_MAX_ITERATIONS=1 \
-PYTHONWARNINGS=ignore \
-    .venv/bin/kagent-doctor --production \
-    --require-runtime-provider \
-    --trace-dir /tmp/kagent-doctor-runtime-provider-missing-traces \
-    >/tmp/kagent-doctor-runtime-provider-missing.json; then
-    echo "doctor --require-runtime-provider unexpectedly passed without provider config" >&2
-    exit 1
-fi
-grep "llm_base_url_required" \
-    /tmp/kagent-doctor-runtime-provider-missing.json >/dev/null
-grep "llm_model_required" \
-    /tmp/kagent-doctor-runtime-provider-missing.json >/dev/null
-grep "llm_api_key_required" \
-    /tmp/kagent-doctor-runtime-provider-missing.json >/dev/null
-grep "runtime_iterations_too_low" \
-    /tmp/kagent-doctor-runtime-provider-missing.json >/dev/null
-if KAGENT_SERVICE_PORT=not-a-port \
-PYTHONWARNINGS=ignore \
-    .venv/bin/kagent-doctor --production \
-    >/tmp/kagent-doctor-invalid-env.stdout \
-    2>/tmp/kagent-doctor-invalid-env.stderr; then
-    echo "doctor --production unexpectedly passed with invalid env config" >&2
-    exit 1
-fi
-grep "KAGENT_SERVICE_PORT must be an integer" \
-    /tmp/kagent-doctor-invalid-env.stderr >/dev/null
-if grep "Traceback" /tmp/kagent-doctor-invalid-env.stderr >/dev/null; then
-    echo "doctor unexpectedly emitted traceback for invalid env config" >&2
-    exit 1
-fi
-PYTHONWARNINGS=ignore .venv/bin/kagent-serve --help >/tmp/kagent-serve-help.txt
-if KAGENT_SERVICE_PORT=not-a-port \
-PYTHONWARNINGS=ignore \
-    .venv/bin/kagent-serve --help \
-    >/tmp/kagent-serve-invalid-env.stdout \
-    2>/tmp/kagent-serve-invalid-env.stderr; then
-    echo "serve --help unexpectedly passed with invalid env config" >&2
-    exit 1
-fi
-grep "KAGENT_SERVICE_PORT must be an integer" \
-    /tmp/kagent-serve-invalid-env.stderr >/dev/null
-if grep "Traceback" /tmp/kagent-serve-invalid-env.stderr >/dev/null; then
-    echo "serve unexpectedly emitted traceback for invalid env config" >&2
-    exit 1
-fi
-PYTHONWARNINGS=ignore sh scripts/smoke_service.sh
-PYTHONWARNINGS=ignore sh scripts/smoke_internal_runtime.sh >/tmp/kagent-internal-runtime-smoke.json
 PYTHONWARNINGS=ignore .venv/bin/python -m kagent.cli \
     "capture hello" \
     --runtime-plan '{"actions":[],"final_answer":"captured hello"}' \
     >/tmp/kagent-smoke.json
+printf '%s\n' '{"type":"run_request","goal":"capture hello","runtime_plan":"{\"actions\":[],\"final_answer\":\"jsonl hello\"}"}' \
+    | PYTHONWARNINGS=ignore .venv/bin/python -m kagent.cli.stdio_runtime \
+    >/tmp/kagent-stdio-runtime.jsonl
+grep '"type": "runtime_ready"' /tmp/kagent-stdio-runtime.jsonl >/dev/null
+grep '"type": "run_completed"' /tmp/kagent-stdio-runtime.jsonl >/dev/null
 rm -rf /tmp/kagent-session-memory-dir
 mkdir -p /tmp/kagent-session-memory-dir
 chmod 0755 /tmp/kagent-session-memory-dir
@@ -570,19 +436,10 @@ PYTHONWARNINGS=ignore .venv/bin/kagent-release-manifest \
 PYTHONWARNINGS=ignore .venv/bin/kagent-release-manifest \
     --verify /tmp/kagent-release-manifest.json \
     >/tmp/kagent-release-manifest-verify.json
-PYTHONWARNINGS=ignore .venv/bin/python scripts/production_readiness_audit.py \
-    >/tmp/kagent-production-readiness-audit.json
-PYTHONWARNINGS=ignore .venv/bin/python -m kagent.ops.release_evidence \
-    --run-checks-exit-code 0 \
-    --readiness-audit /tmp/kagent-production-readiness-audit.json \
-    --release-manifest /tmp/kagent-release-manifest.json \
-    --output /tmp/kagent-release-evidence.json \
-    >/tmp/kagent-release-evidence.stdout.json
 PYTHONWARNINGS=ignore .venv/bin/python - <<'PY'
 import json
 
 manifest = json.load(open("/tmp/kagent-release-manifest.json", encoding="utf-8"))
-evidence = json.load(open("/tmp/kagent-release-evidence.json", encoding="utf-8"))
 if manifest["package"] != "kagent":
     raise SystemExit("release manifest package mismatch")
 if manifest["version"] != "0.1.10":
@@ -594,14 +451,6 @@ if len(artifact["sha256"]) != 64:
     raise SystemExit("release manifest sha256 length mismatch")
 if int(artifact["size_bytes"]) <= 0:
     raise SystemExit("release manifest artifact size mismatch")
-if evidence["status"] != "ready":
-    raise SystemExit("release evidence bundle not ready")
-if evidence["run_checks"]["status"] != "passed":
-    raise SystemExit("release evidence run_checks mismatch")
-if evidence["readiness_audit"]["status"] != "passed":
-    raise SystemExit("release evidence readiness mismatch")
-if evidence["release_manifest"]["status"] != "verified":
-    raise SystemExit("release evidence manifest mismatch")
 PY
 printf '{not-json' >/tmp/kagent-release-manifest-invalid.json
 if PYTHONWARNINGS=ignore .venv/bin/kagent-release-manifest \
@@ -702,19 +551,15 @@ console_scripts = sorted(
 )
 expected_scripts = [
     "kagent",
-    "kagent-doctor",
     "kagent-metrics",
-    "kagent-release-evidence",
     "kagent-release-manifest",
-    "kagent-serve",
     "kagent-trace-prune",
     "kagent-trace-replay",
 ]
-missing_scripts = sorted(set(expected_scripts) - set(console_scripts))
 if package.__version__ != "0.1.10":
     raise SystemExit(f"unexpected package version: {package.__version__}")
-if missing_scripts:
-    raise SystemExit(f"missing console scripts: {missing_scripts}")
+if console_scripts != expected_scripts:
+    raise SystemExit(f"unexpected console scripts: {console_scripts}")
 print(
     json.dumps(
         {

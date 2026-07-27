@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 from kagent import __version__
@@ -6,20 +7,16 @@ from kagent import __version__
 def test_makefile_exposes_standard_developer_targets():
     makefile = Path("Makefile").read_text()
 
-    assert "check:" in makefile
-    assert "test:" in makefile
-    assert "lint:" in makefile
-    assert "clean:" in makefile
-    assert "smoke-service:" in makefile
-    assert "readiness-audit:" in makefile
-    assert "wheel:" in makefile
-    assert "docker-build:" in makefile
+    assert set(re.findall(r"^([a-z-]+):$", makefile, flags=re.MULTILINE)) == {
+        "install",
+        "test",
+        "lint",
+        "wheel",
+        "check",
+        "clean",
+    }
     assert "scripts/run_checks.sh" in makefile
-    assert "scripts/smoke_service.sh" in makefile
-    assert "scripts/production_readiness_audit.py" in makefile
-    assert "scripts/production_approval_bundle.sh --strict" in makefile
     assert "PYTHONWARNINGS=ignore" in makefile
-    assert "rm -rf build dist" in makefile
     assert "rm -rf build dist .pytest_cache .ruff_cache *.egg-info src/*.egg-info" in makefile
 
 

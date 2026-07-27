@@ -9,8 +9,7 @@ const { kagentCachePath, resolveKagentHome } = require("./kagent-home");
 
 const TEMP_RUNTIME_STALE_MS = 24 * 60 * 60 * 1000;
 const PYTHON_ENTRYPOINTS = Object.freeze({
-  kagent: "import sys; sys.argv = sys.argv[1:]; from kagent.cli import main; raise SystemExit(main())",
-  "kagent-serve": "import sys; sys.argv = sys.argv[1:]; from kagent.service import main; raise SystemExit(main())"
+  kagent: "import sys; sys.argv = sys.argv[1:]; from kagent.cli import main; raise SystemExit(main())"
 });
 const SECURE_FILESYSTEM_HELPER = String.raw`
 import ctypes

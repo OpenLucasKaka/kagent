@@ -27,12 +27,12 @@ def test_npm_pack_excludes_typescript_sources_and_test_modules():
 
 def test_npm_package_declares_daily_use_bins():
     package_json = json.loads(Path("package.json").read_text(encoding="utf-8"))
+    package_lock = json.loads(Path("package-lock.json").read_text(encoding="utf-8"))
 
     assert package_json["name"] == "@openlucaskaka/kagent"
-    assert package_json["bin"] == {
-        "kagent": "npm/bin/kagent.js",
-        "kagent-serve": "npm/bin/kagent-serve.js",
-    }
+    assert package_json["bin"] == {"kagent": "npm/bin/kagent.js"}
+    assert package_lock["packages"][""]["bin"] == {"kagent": "npm/bin/kagent.js"}
+    assert "kagent-" + "serve.js" not in package_json["scripts"]["check"]
 
 
 def test_npm_and_python_package_versions_match():
@@ -2815,13 +2815,12 @@ main().catch((error) => {
 
 
 def test_npm_bin_scripts_are_executable_node_wrappers():
-    for script in (Path("npm/bin/kagent.js"), Path("npm/bin/kagent-serve.js")):
-        text = script.read_text(encoding="utf-8")
-        assert text.startswith("#!/usr/bin/env node\n")
-    assert "launchKagent" in Path("npm/bin/kagent.js").read_text(encoding="utf-8")
-    assert "runPythonEntrypoint" in Path("npm/bin/kagent-serve.js").read_text(
-        encoding="utf-8"
-    )
+    script = Path("npm/bin/kagent.js")
+    text = script.read_text(encoding="utf-8")
+
+    assert text.startswith("#!/usr/bin/env node\n")
+    assert "launchKagent" in text
+    assert not Path("npm/bin/kagent-" + "serve.js").exists()
 
 
 def test_npm_kagent_bin_is_a_thin_launcher_wrapper():
@@ -3622,7 +3621,6 @@ def test_npm_wrapper_javascript_syntax_is_valid_when_node_is_available():
 
     for script in (
         "npm/bin/kagent.js",
-        "npm/bin/kagent-serve.js",
         "npm/lib/ink-runner.js",
         "npm/lib/launcher.js",
         "npm/lib/python-runner.js",
