@@ -7,9 +7,8 @@ from stat import S_IMODE
 
 import pytest
 
-from kagent.service import trace_store as service_trace_store
-from kagent.service.trace_store import (
-    load_trace_by_run_id,
+from kagent.runtime import trace_store as runtime_trace_store
+from kagent.runtime.trace_store import (
     persist_trace,
     prune_runtime_traces,
     prune_traces,
@@ -83,31 +82,6 @@ def test_persist_trace_sanitizes_run_id_before_building_output_path(tmp_path):
     assert not outside_path.exists()
 
 
-def test_load_trace_by_run_id_reads_sanitized_trace_file(tmp_path):
-    trace_dir = tmp_path / "traces"
-    persist_trace({"run_id": "../outside", "status": "requires_approval"}, str(trace_dir))
-
-    loaded = load_trace_by_run_id("../outside", str(trace_dir))
-
-    assert loaded == {"run_id": "../outside", "status": "requires_approval"}
-    assert not (tmp_path / "outside.json").exists()
-
-
-def test_load_trace_by_run_id_rejects_symlink_trace_file(tmp_path):
-    trace_dir = tmp_path / "traces"
-    trace_dir.mkdir()
-    outside_trace = tmp_path / "outside.json"
-    outside_trace.write_text('{"run_id":"linked","status":"done"}\n', encoding="utf-8")
-    (trace_dir / "linked.json").symlink_to(outside_trace)
-
-    with pytest.raises(OSError, match="trace file must not be a symlink"):
-        load_trace_by_run_id("linked", str(trace_dir))
-
-
-def test_load_trace_by_run_id_returns_none_for_missing_trace(tmp_path):
-    assert load_trace_by_run_id("missing", str(tmp_path)) is None
-
-
 def test_persist_trace_replaces_existing_trace_without_temp_artifacts(tmp_path):
     trace_dir = tmp_path / "traces"
 
@@ -126,7 +100,7 @@ def test_persist_trace_preserves_existing_trace_when_write_fails(tmp_path, monke
     def failing_fsync(_fd):
         raise OSError("disk full")
 
-    monkeypatch.setattr(service_trace_store.os, "fsync", failing_fsync)
+    monkeypatch.setattr(runtime_trace_store.os, "fsync", failing_fsync)
 
     with pytest.raises(OSError, match="disk full"):
         persist_trace({"run_id": "stable", "status": "new"}, str(trace_dir))
@@ -385,7 +359,7 @@ def test_trace_store_module_prunes_traces_in_dry_run_mode(tmp_path):
         [
             sys.executable,
             "-m",
-            "kagent.service.trace_store",
+            "kagent.runtime.trace_store",
             str(tmp_path),
             "--max-age-days",
             "1",
@@ -415,7 +389,7 @@ def test_trace_store_module_prunes_runtime_traces_in_dry_run_mode(tmp_path):
         [
             sys.executable,
             "-m",
-            "kagent.service.trace_store",
+            "kagent.runtime.trace_store",
             str(tmp_path),
             "--max-age-days",
             "1",
@@ -446,7 +420,7 @@ def test_trace_store_module_can_fail_on_prune_errors_after_writing_summary(
         [
             sys.executable,
             "-m",
-            "kagent.service.trace_store",
+            "kagent.runtime.trace_store",
             str(tmp_path),
             "--max-age-days",
             "1",

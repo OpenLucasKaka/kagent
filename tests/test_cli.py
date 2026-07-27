@@ -3060,7 +3060,7 @@ def test_cli_interactive_runtime_trace_dir_updates_last_trace(
     capsys,
 ):
     from kagent.cli import _run_runtime_interactive
-    from kagent.service.trace_store import persist_trace
+    from kagent.runtime.trace_store import persist_trace
 
     trace_dir = tmp_path / "interactive-traces"
 

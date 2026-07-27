@@ -172,7 +172,7 @@ def main() -> None:
         from kagent.runtime.tools import (
             registered_runtime_tool_metadata,
         )
-        from kagent.service.trace_store import persist_trace
+        from kagent.runtime.trace_store import persist_trace
 
         if args.list_tools:
             runtime_tools = registered_runtime_tool_metadata()

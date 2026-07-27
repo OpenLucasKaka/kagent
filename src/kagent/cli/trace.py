@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from kagent.service.safety import safe_trace_file_stem
+from kagent.runtime.trace_store import safe_trace_file_stem
 from kagent.utils.json_output import json_ready
 
 
