@@ -108,29 +108,14 @@ def test_run_checks_smoke_exercises_cli_introspection():
     assert '"type":"run_request"' in run_checks
     assert '"type": "runtime_ready"' in run_checks
     assert '"type": "run_completed"' in run_checks
-    assert "--session-memory /tmp/kagent-session-memory-dir/session-memory.json" in run_checks
-    assert "/tmp/kagent-session-memory-smoke.json" in run_checks
-    assert 'memory["schema_version"] != "2"' in run_checks
-    assert "session memory missing compact field" in run_checks
-    assert "unexpected session memory directory mode" in run_checks
-    assert "session memory load did not tighten directory mode" in run_checks
-    assert "unexpected session memory file mode" in run_checks
-    assert "interactive runtime unexpectedly loaded unsafe session memory" in run_checks
-    assert "session memory file must be owner-only" in run_checks
-    assert "unsafe session memory unexpectedly emitted traceback" in run_checks
-    assert "interactive runtime unexpectedly loaded symlink session memory" in run_checks
-    assert "session memory file must not be a symlink" in run_checks
-    assert "symlink session memory unexpectedly emitted traceback" in run_checks
-    assert "interactive runtime unexpectedly saved through symlink session memory" in run_checks
-    assert "symlink session memory save unexpectedly emitted traceback" in run_checks
-    assert "interactive runtime unexpectedly used symlink session memory parent" in run_checks
-    assert "/tmp/kagent-session-memory-parent-link/nested/session-memory.json" in run_checks
-    assert "session memory path must not contain symlinks" in run_checks
-    assert "symlink session memory parent unexpectedly emitted traceback" in run_checks
-    assert "interactive memory leaked API key" in run_checks
-    assert "interactive memory leaked bearer token" in run_checks
-    assert "interactive memory leaked URL credentials" in run_checks
-    assert "interactive memory missing redaction marker" in run_checks
+    assert "from kagent.cli.memory import" in run_checks
+    assert "save_runtime_session_memory" in run_checks
+    assert "load_runtime_session_memory" in run_checks
+    assert "/tmp/kagent-session-memory-dir/session-memory.json" in run_checks
+    assert "unexpected local memory smoke" in run_checks
+    assert "--interactive" not in run_checks
+    assert "_run_runtime_interactive" not in run_checks
+    assert "printf '我是卡卡" not in run_checks
 
 
 def test_run_checks_covers_only_retained_product_surface():
@@ -144,7 +129,8 @@ def test_run_checks_covers_only_retained_product_surface():
         "kagent --version",
         '"capture hello"',
         "--runtime-plan",
-        "--session-memory /tmp/kagent-session-memory-dir/session-memory.json",
+        "save_runtime_session_memory",
+        "load_runtime_session_memory",
         "kagent.ops.metrics",
         "kagent-metrics",
         "kagent-trace-prune",

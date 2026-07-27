@@ -57,17 +57,37 @@ function harness(overrides = {}) {
     strict_1.default.deepEqual(context.events, ["check", "ink"]);
     strict_1.default.equal(context.checks[0]?.force, false);
 });
-(0, node_test_1.default)("runs the same automatic preflight before classic Python", async () => {
+(0, node_test_1.default)("passes every non-empty argv to Python unchanged", async () => {
+    for (const args of [["--classic"], ["run", "hello"], ["--version"]]) {
+        const pythonArgs = [];
+        const context = harness({
+            runPython(launchArgs) {
+                context.events.push("python");
+                pythonArgs.push(launchArgs);
+            },
+        });
+        await launchKagent(args, context.deps);
+        strict_1.default.deepEqual(context.events, ["python"]);
+        strict_1.default.deepEqual(pythonArgs, [args]);
+    }
+});
+(0, node_test_1.default)("runs bare non-TTY launches through Python", async () => {
     const pythonArgs = [];
     const context = harness({
+        stdin: { isTTY: false },
         runPython(args) {
             context.events.push("python");
             pythonArgs.push(args);
         },
     });
-    await launchKagent(["--classic"], context.deps);
-    strict_1.default.deepEqual(context.events, ["check", "python"]);
+    await launchKagent([], context.deps);
+    strict_1.default.deepEqual(context.events, ["python"]);
     strict_1.default.deepEqual(pythonArgs, [[]]);
+});
+(0, node_test_1.default)("does not let KAGENT_CLASSIC_UI bypass Ink", async () => {
+    const context = harness({ env: { KAGENT_CLASSIC_UI: "1" } });
+    await launchKagent([], context.deps);
+    strict_1.default.deepEqual(context.events, ["check", "ink"]);
 });
 (0, node_test_1.default)("skips automatic checks for version, one-shot, piped input, and opt-out", async () => {
     for (const scenario of [
@@ -111,7 +131,7 @@ function harness(overrides = {}) {
     await launchKagent([], context.deps);
     strict_1.default.deepEqual(context.events, ["check", "ink"]);
 });
-(0, node_test_1.default)("accepting an automatic update upgrades then restarts without starting a UI", async () => {
+(0, node_test_1.default)("accepting an automatic update restarts with bare args without starting a UI", async () => {
     const restarted = [];
     const context = harness({
         async checkForUpdate(options) {
@@ -128,10 +148,24 @@ function harness(overrides = {}) {
             restarted.push(args);
         },
     });
-    await launchKagent(["--classic"], context.deps);
+    await launchKagent([], context.deps);
     strict_1.default.deepEqual(context.events, ["check", "prompt", "upgrade", "restart"]);
-    strict_1.default.deepEqual(restarted, [["--classic"]]);
+    strict_1.default.deepEqual(restarted, [[]]);
     strict_1.default.equal(context.upgrades[0]?.currentVersion, "1.0.0");
+});
+(0, node_test_1.default)("rejects an Ink startup failure without falling back to Python", async () => {
+    const context = harness({
+        runInk() {
+            context.events.push("ink");
+            throw new Error("kagent: terminal UI unavailable: react missing");
+        },
+    });
+    await strict_1.default.rejects(launchKagent([], context.deps), (error) => {
+        strict_1.default.equal(error instanceof Error ? error.message : String(error), "kagent: terminal UI unavailable: react missing");
+        return true;
+    });
+    strict_1.default.deepEqual(context.events, ["check", "ink"]);
+    strict_1.default.equal(context.events.includes("python"), false);
 });
 (0, node_test_1.default)("automatic check and install failures report briefly and continue", async () => {
     const checkFailure = harness({

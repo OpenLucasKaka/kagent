@@ -62,3 +62,64 @@ test("synchronizes the terminal cursor at the actual Ink stdout write boundary",
     "frame-3",
   ]);
 });
+
+test("wraps React import failures as concise terminal UI errors", async () => {
+  const runWithImport = (
+    inkRunner as unknown as {
+      _internals?: {
+        runKagentInkWithImport?: (
+          importModule: (specifier: string) => Promise<unknown>,
+        ) => Promise<void>;
+      };
+    }
+  )._internals?.runKagentInkWithImport;
+
+  assert.equal(typeof runWithImport, "function");
+  if (!runWithImport) {
+    return;
+  }
+
+  await assert.rejects(
+    runWithImport(async () => { throw new Error("react missing"); }),
+    (error: unknown) => {
+      assert.equal(
+        error instanceof Error ? error.message : String(error),
+        "kagent: terminal UI unavailable: react missing",
+      );
+      return true;
+    },
+  );
+});
+
+test("wraps Ink render failures as concise terminal UI errors", async () => {
+  const runWithImport = (
+    inkRunner as unknown as {
+      _internals?: {
+        runKagentInkWithImport?: (
+          importModule: (specifier: string) => Promise<unknown>,
+        ) => Promise<void>;
+      };
+    }
+  )._internals?.runKagentInkWithImport;
+
+  assert.equal(typeof runWithImport, "function");
+  if (!runWithImport) {
+    return;
+  }
+
+  await assert.rejects(
+    runWithImport(async (specifier) => {
+      if (specifier === "react") {
+        return { createElement: () => ({}) };
+      }
+      return { render: () => { throw new Error("render failed"); } };
+    }),
+    (error: unknown) => {
+      assert.equal(
+        error instanceof Error ? error.message : String(error),
+        "kagent: terminal UI unavailable: render failed",
+      );
+      return true;
+    },
+  );
+});

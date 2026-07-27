@@ -31,195 +31,38 @@ printf '%s\n' '{"type":"run_request","goal":"capture hello","runtime_plan":"{\"a
 grep '"type": "runtime_ready"' /tmp/kagent-stdio-runtime.jsonl >/dev/null
 grep '"type": "run_completed"' /tmp/kagent-stdio-runtime.jsonl >/dev/null
 rm -rf /tmp/kagent-session-memory-dir
-mkdir -p /tmp/kagent-session-memory-dir
-chmod 0755 /tmp/kagent-session-memory-dir
-printf '我是卡卡\nexit\n' | PYTHONWARNINGS=ignore .venv/bin/python -m kagent.cli \
-    --runtime \
-    --interactive \
-    --max-iterations 1 \
-    --runtime-plan '{"actions":[],"final_answer":"你好，卡卡。"}' \
-    --session-memory /tmp/kagent-session-memory-dir/session-memory.json \
-    >/tmp/kagent-session-memory-smoke.json
 PYTHONWARNINGS=ignore .venv/bin/python - <<'PY'
 import json
 import stat
 from pathlib import Path
 
-output = json.load(open("/tmp/kagent-session-memory-smoke.json", encoding="utf-8"))
-memory_dir = Path("/tmp/kagent-session-memory-dir")
-memory_path = memory_dir / "session-memory.json"
-memory = json.loads(memory_path.read_text(encoding="utf-8"))
-dir_mode = stat.S_IMODE(memory_dir.stat().st_mode)
-mode = stat.S_IMODE(memory_path.stat().st_mode)
-if output["status"] != "done" or output["answer"] != "你好，卡卡。":
-    raise SystemExit(f"unexpected session memory smoke output: {output}")
-if memory["schema_version"] != "2":
-    raise SystemExit(f"unexpected session memory schema: {memory}")
-for key in ("summary", "facts", "open_items", "compacted_turn_count"):
-    if key not in memory:
-        raise SystemExit(f"session memory missing compact field {key}: {memory}")
-if memory["turns"] != [{"user": "我是卡卡", "assistant": "你好，卡卡。"}]:
-    raise SystemExit(f"unexpected session memory turns: {memory}")
-if dir_mode != 0o700:
-    raise SystemExit(f"unexpected session memory directory mode: {oct(dir_mode)}")
-if mode != 0o600:
-    raise SystemExit(f"unexpected session memory file mode: {oct(mode)}")
-PY
-chmod 0644 /tmp/kagent-session-memory-dir/session-memory.json
-chmod 0755 /tmp/kagent-session-memory-dir
-if printf '我是谁\nexit\n' | PYTHONWARNINGS=ignore .venv/bin/python -m kagent.cli \
-    --runtime \
-    --interactive \
-    --max-iterations 1 \
-    --runtime-plan '{"actions":[],"final_answer":"你是卡卡。"}' \
-    --session-memory /tmp/kagent-session-memory-dir/session-memory.json \
-    >/tmp/kagent-session-memory-unsafe.stdout \
-    2>/tmp/kagent-session-memory-unsafe.stderr; then
-    echo "interactive runtime unexpectedly loaded unsafe session memory" >&2
-    exit 1
-fi
-grep "session memory file must be owner-only" \
-    /tmp/kagent-session-memory-unsafe.stderr >/dev/null
-PYTHONWARNINGS=ignore .venv/bin/python - <<'PY'
-import stat
-from pathlib import Path
+from kagent.cli.memory import load_runtime_session_memory, save_runtime_session_memory
 
-memory_dir = Path("/tmp/kagent-session-memory-dir")
-dir_mode = stat.S_IMODE(memory_dir.stat().st_mode)
-if dir_mode != 0o700:
-    raise SystemExit(
-        f"session memory load did not tighten directory mode: {oct(dir_mode)}"
-    )
-PY
-if grep "Traceback" /tmp/kagent-session-memory-unsafe.stderr >/dev/null; then
-    echo "unsafe session memory unexpectedly emitted traceback" >&2
-    exit 1
-fi
-chmod 0600 /tmp/kagent-session-memory-dir/session-memory.json
-rm -f /tmp/kagent-session-memory-link.json /tmp/kagent-session-memory-target.json
-printf '{"schema_version":"1","turns":[{"user":"我是卡卡","assistant":"你好，卡卡。"}]}\n' \
-    >/tmp/kagent-session-memory-target.json
-chmod 0600 /tmp/kagent-session-memory-target.json
-ln -s /tmp/kagent-session-memory-target.json /tmp/kagent-session-memory-link.json
-if printf '我是谁\nexit\n' | PYTHONWARNINGS=ignore .venv/bin/python -m kagent.cli \
-    --runtime \
-    --interactive \
-    --max-iterations 1 \
-    --runtime-plan '{"actions":[],"final_answer":"你是卡卡。"}' \
-    --session-memory /tmp/kagent-session-memory-link.json \
-    >/tmp/kagent-session-memory-symlink.stdout \
-    2>/tmp/kagent-session-memory-symlink.stderr; then
-    echo "interactive runtime unexpectedly loaded symlink session memory" >&2
-    exit 1
-fi
-grep "session memory file must not be a symlink" \
-    /tmp/kagent-session-memory-symlink.stderr >/dev/null
-if grep "Traceback" /tmp/kagent-session-memory-symlink.stderr >/dev/null; then
-    echo "symlink session memory unexpectedly emitted traceback" >&2
-    exit 1
-fi
-if printf '/clear\nexit\n' | PYTHONWARNINGS=ignore .venv/bin/python -m kagent.cli \
-    --runtime \
-    --interactive \
-    --max-iterations 1 \
-    --runtime-plan '{"actions":[],"final_answer":"unused"}' \
-    --session-memory /tmp/kagent-session-memory-link.json \
-    >/tmp/kagent-session-memory-symlink-save.stdout \
-    2>/tmp/kagent-session-memory-symlink-save.stderr; then
-    echo "interactive runtime unexpectedly saved through symlink session memory" >&2
-    exit 1
-fi
-grep "session memory file must not be a symlink" \
-    /tmp/kagent-session-memory-symlink-save.stderr >/dev/null
-if grep "Traceback" /tmp/kagent-session-memory-symlink-save.stderr >/dev/null; then
-    echo "symlink session memory save unexpectedly emitted traceback" >&2
-    exit 1
-fi
-rm -rf /tmp/kagent-session-memory-parent-target /tmp/kagent-session-memory-parent-link
-mkdir -p /tmp/kagent-session-memory-parent-target/nested
-chmod 0700 /tmp/kagent-session-memory-parent-target
-chmod 0700 /tmp/kagent-session-memory-parent-target/nested
-ln -s /tmp/kagent-session-memory-parent-target /tmp/kagent-session-memory-parent-link
-if printf '我是卡卡\nexit\n' | PYTHONWARNINGS=ignore .venv/bin/python -m kagent.cli \
-    --runtime \
-    --interactive \
-    --max-iterations 1 \
-    --runtime-plan '{"actions":[],"final_answer":"你好，卡卡。"}' \
-    --session-memory /tmp/kagent-session-memory-parent-link/nested/session-memory.json \
-    >/tmp/kagent-session-memory-parent-symlink.stdout \
-    2>/tmp/kagent-session-memory-parent-symlink.stderr; then
-    echo "interactive runtime unexpectedly used symlink session memory parent" >&2
-    exit 1
-fi
-grep "session memory path must not contain symlinks" \
-    /tmp/kagent-session-memory-parent-symlink.stderr >/dev/null
-if grep "Traceback" /tmp/kagent-session-memory-parent-symlink.stderr >/dev/null; then
-    echo "symlink session memory parent unexpectedly emitted traceback" >&2
-    exit 1
-fi
-PYTHONWARNINGS=ignore .venv/bin/python - <<'PY'
-import io
-import sys
-
-from kagent.cli import _run_runtime_interactive
-
-api_key = "sk-" + "runtime" + "-memory" + "-secret"
-bearer = "runtime" + "-memory" + "-bearer" + "-token"
-calls = []
-
-
-class FakeTTYInput:
-    def __init__(self):
-        self.lines = [
-            f"记住 {api_key} 和 https://user:pass@example.com/v1\n",
-            "复述上一轮\n",
-            "exit\n",
-        ]
-
-    def isatty(self):
-        return True
-
-    def readline(self):
-        return self.lines.pop(0) if self.lines else ""
-
-
-def fake_run_runtime_agent(goal, **_kwargs):
-    calls.append(goal)
-    return {"status": "done", "answer": f"Authorization: Bearer {bearer}"}
-
-
-original_stdin = sys.stdin
-original_stdout = sys.stdout
-original_stderr = sys.__stderr__
-try:
-    sys.stdin = FakeTTYInput()
-    sys.stdout = io.StringIO()
-    sys.__stderr__ = io.StringIO()
-    _run_runtime_interactive(
-        provider=object(),
-        run_runtime_agent=fake_run_runtime_agent,
-        max_iterations=1,
-        fail_on_agent_failure=False,
-    )
-finally:
-    sys.stdin = original_stdin
-    sys.stdout = original_stdout
-    sys.__stderr__ = original_stderr
-
-memory_prompt = calls[1]
-if api_key in memory_prompt:
-    raise SystemExit("interactive memory leaked API key")
-if bearer in memory_prompt:
-    raise SystemExit("interactive memory leaked bearer token")
-if "user:pass@example.com" in memory_prompt:
-    raise SystemExit("interactive memory leaked URL credentials")
-for marker in (
-    "[REDACTED_API_KEY]",
-    "Bearer [REDACTED_TOKEN]",
-    "https://[REDACTED_CREDENTIALS]@example.com/v1",
+memory_path = Path("/tmp/kagent-session-memory-dir/session-memory.json")
+api_key = "sk-local-memory-secret"
+save_runtime_session_memory(
+    str(memory_path),
+    [
+        {
+            "user": f"记住 {api_key} 和 https://user:pass@example.com/v1",
+            "assistant": "Authorization: Bearer local-memory-token",
+        }
+    ],
+)
+loaded = load_runtime_session_memory(str(memory_path), max_turns=12)
+payload = json.loads(memory_path.read_text(encoding="utf-8"))
+directory_mode = stat.S_IMODE(memory_path.parent.stat().st_mode)
+file_mode = stat.S_IMODE(memory_path.stat().st_mode)
+if (
+    payload["schema_version"] != "2"
+    or len(loaded.turns) != 1
+    or api_key in memory_path.read_text(encoding="utf-8")
+    or "[REDACTED_API_KEY]" not in loaded.turns[0]["user"]
+    or "Authorization: Bearer [REDACTED_TOKEN]" not in loaded.turns[0]["assistant"]
+    or directory_mode != 0o700
+    or file_mode != 0o600
 ):
-    if marker not in memory_prompt:
-        raise SystemExit(f"interactive memory missing redaction marker: {marker}")
+    raise SystemExit(f"unexpected local memory smoke: {payload}")
 PY
 printf '{"iteration":1,"duration_seconds":"1","status":"passed","checks_exit_code":0}\n' >/tmp/kagent-metrics.jsonl
 PYTHONWARNINGS=ignore .venv/bin/python -m kagent.ops.metrics /tmp/kagent-metrics.jsonl --output /tmp/kagent-metrics-summary-output.json >/tmp/kagent-metrics-summary.json

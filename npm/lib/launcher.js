@@ -21,19 +21,16 @@ async function launchKagent(args, overrides = {}) {
         return;
     }
     if (shouldRunAutomaticCheck(args, deps.env, deps.stdin)) {
-        const restarted = await runAutomaticPreflight(args, currentVersion, deps);
+        const restarted = await runAutomaticPreflight(currentVersion, deps);
         if (restarted) {
             return;
         }
     }
-    const pythonArgs = classicArgs(args);
-    if (shouldRunInk(args, deps.env, deps.stdin)) {
-        await deps.runInk(args, {
-            fallback: () => { void deps.runPython(pythonArgs); },
-        });
+    if (shouldRunInk(args, deps.stdin)) {
+        await deps.runInk(args);
         return;
     }
-    await deps.runPython(pythonArgs);
+    await deps.runPython(args);
 }
 function createDefaultDependencies() {
     const root = packageRoot();
@@ -67,13 +64,13 @@ function createDefaultDependencies() {
             deps: managerDeps,
         }),
         promptUpdate: (info) => promptUpdate(info, process.stdin, process.stderr),
-        runInk: (launchArgs, options) => ink.runKagentInk(launchArgs, options),
+        runInk: (launchArgs) => ink.runKagentInk(launchArgs),
         runPython: (launchArgs) => runner.runPythonEntrypoint("kagent", launchArgs),
         restart: (launchArgs) => restartEntrypoint(launchArgs, env),
         exit: (code) => { process.exitCode = code; },
     };
 }
-async function runAutomaticPreflight(args, currentVersion, deps) {
+async function runAutomaticPreflight(currentVersion, deps) {
     let info;
     try {
         info = await deps.checkForUpdate({ currentVersion, force: false, env: deps.env });
@@ -102,7 +99,7 @@ async function runAutomaticPreflight(args, currentVersion, deps) {
         deps.stderr.write(`kagent: update failed: ${errorMessage(error)}; continuing with ${currentVersion}\n`);
         return false;
     }
-    deps.restart(args);
+    deps.restart([]);
     return true;
 }
 async function runExplicitCheck(currentVersion, deps) {
@@ -143,12 +140,12 @@ async function runExplicitUpgrade(currentVersion, deps) {
     }
 }
 function shouldRunAutomaticCheck(args, env, stdin) {
-    return Boolean(stdin.isTTY) &&
-        !envFlagEnabled(env.KAGENT_NO_SELF_UPDATE) &&
-        (args.length === 0 || (args.length === 1 && args[0] === "--classic"));
+    return args.length === 0 &&
+        Boolean(stdin.isTTY) &&
+        !envFlagEnabled(env.KAGENT_NO_SELF_UPDATE);
 }
-function shouldRunInk(args, env, stdin) {
-    return args.length === 0 && !env.KAGENT_CLASSIC_UI && Boolean(stdin.isTTY);
+function shouldRunInk(args, stdin) {
+    return args.length === 0 && Boolean(stdin.isTTY);
 }
 function envFlagEnabled(value) {
     if (!value) {
@@ -161,9 +158,6 @@ function isUpdateCheckCommand(args) {
 }
 function isUpgradeCommand(args) {
     return args.length === 1 && args[0] === "upgrade";
-}
-function classicArgs(args) {
-    return args.filter((arg) => arg !== "--classic");
 }
 function packageRoot() {
     return node_path_1.default.resolve(__dirname, "..", "..");

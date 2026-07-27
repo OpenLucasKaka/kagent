@@ -74,6 +74,24 @@ def test_npm_package_declares_ink_tui_dependencies():
     assert package_json["dependencies"]["react"].startswith("^18.")
 
 
+def test_ink_is_the_only_interactive_launcher_and_python_has_no_prompt_toolkit():
+    launcher = Path("npm/src/launcher.ts").read_text(encoding="utf-8")
+    ink_runner = Path("npm/src/ink-runner.tsx").read_text(encoding="utf-8")
+    bin_script = Path("npm/bin/kagent.js").read_text(encoding="utf-8")
+    pyproject = Path("pyproject.toml").read_text(encoding="utf-8")
+    lockfile = Path("uv.lock").read_text(encoding="utf-8")
+
+    combined_launcher = launcher + ink_runner
+    assert "KAGENT_CLASSIC_UI" not in combined_launcher
+    assert "classicArgs" not in launcher
+    assert "--classic" not in combined_launcher
+    assert "using classic CLI" not in combined_launcher
+    assert "fallback" not in ink_runner.lower()
+    assert "launchKagent(process.argv.slice(2)).catch" in bin_script
+    assert "prompt_toolkit" not in pyproject
+    assert "prompt-toolkit" not in lockfile
+
+
 def test_npm_package_declares_typed_ink_build_pipeline():
     package_json = json.loads(Path("package.json").read_text(encoding="utf-8"))
     tsconfig = json.loads(Path("tsconfig.json").read_text(encoding="utf-8"))
@@ -2830,6 +2848,36 @@ def test_npm_kagent_bin_is_a_thin_launcher_wrapper():
     assert "launchKagent(process.argv.slice(2))" in text
     assert "runKagentInk" not in text
     assert "runPythonEntrypoint" not in text
+
+
+def test_npm_kagent_bin_reports_rejections_as_one_stderr_line(tmp_path):
+    node = shutil.which("node")
+    if node is None:
+        return
+
+    bin_dir = tmp_path / "npm" / "bin"
+    lib_dir = tmp_path / "npm" / "lib"
+    bin_dir.mkdir(parents=True)
+    lib_dir.mkdir(parents=True)
+    (bin_dir / "kagent.js").write_text(
+        Path("npm/bin/kagent.js").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (lib_dir / "launcher.js").write_text(
+        'exports.launchKagent = async () => { throw new Error("react missing\\nstack"); };\n',
+        encoding="utf-8",
+    )
+
+    completed = subprocess.run(
+        [node, str(bin_dir / "kagent.js")],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert completed.returncode == 1
+    assert completed.stdout == ""
+    assert completed.stderr == "react missing stack\n"
 
 
 def test_npm_ink_runner_uses_built_ink_app():
