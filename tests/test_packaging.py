@@ -36,7 +36,7 @@ def test_package_declares_service_console_script():
 def test_package_declares_trace_prune_console_script():
     pyproject = Path("pyproject.toml").read_text()
 
-    assert 'kagent-trace-prune = "kagent.service.trace_store:main"' in pyproject
+    assert 'kagent-trace-prune = "kagent.runtime.trace_store:main"' in pyproject
 
 
 def test_package_declares_trace_replay_console_script():
