@@ -433,11 +433,20 @@ def test_stdio_runtime_ready_event_exposes_only_executable_session_commands(tmp_
     by_command = {item["command"]: item for item in commands}
 
     assert ready["type"] == "runtime_ready"
-    assert "/status" in by_command
+    assert [item["command"] for item in commands] == [
+        "/help",
+        "/pwd",
+        "/cd PATH",
+        "/status",
+        "/memory",
+        "/compact-memory",
+        "/clear",
+        "/reset",
+        "/config",
+        "/tools",
+    ]
     assert by_command["/status"]["aliases"] == ["/stat"]
     assert by_command["/cd PATH"]["aliases"] == ["/cd"]
-    assert "/json" not in by_command
-    assert "/save-trace PATH" not in by_command
     assert all(set(item) == {"command", "description", "aliases"} for item in commands)
 
 

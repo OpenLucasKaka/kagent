@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from difflib import get_close_matches
 from typing import Any
 
-from kagent.cli.commands import runtime_interactive_commands
+from kagent.cli.commands import runtime_session_commands
 from kagent.cli.conversation import compact_runtime_conversation_memory
 from kagent.cli.memory import (
     RuntimeSessionMemory,
@@ -20,19 +20,6 @@ from kagent.providers.llm import (
     provider_display_name,
 )
 from kagent.runtime.tools import registered_runtime_tool_metadata
-
-_SUPPORTED_COMMANDS = {
-    "/help",
-    "/pwd",
-    "/cd",
-    "/status",
-    "/config",
-    "/tools",
-    "/memory",
-    "/compact-memory",
-    "/clear",
-    "/reset",
-}
 
 _ACTION_GROUPS = (
     (
@@ -201,16 +188,13 @@ def runtime_session_command_catalog() -> list[dict[str, Any]]:
             "description": command.description,
             "aliases": list(command.aliases),
         }
-        for command in runtime_interactive_commands()
-        if command.primary.split()[0] in _SUPPORTED_COMMANDS
+        for command in runtime_session_commands()
     ]
 
 
 def _canonical_command(command_name: str) -> str:
-    for command in runtime_interactive_commands():
+    for command in runtime_session_commands():
         primary = command.primary.split()[0]
-        if primary not in _SUPPORTED_COMMANDS:
-            continue
         if command_name == primary or command_name in command.aliases:
             return primary
     return ""
@@ -218,19 +202,14 @@ def _canonical_command(command_name: str) -> str:
 
 def _command_suggestions(command_name: str) -> list[str]:
     names = []
-    for command in runtime_interactive_commands():
+    for command in runtime_session_commands():
         primary = command.primary.split()[0]
-        if primary in _SUPPORTED_COMMANDS:
-            names.extend((primary, *command.aliases))
+        names.extend((primary, *command.aliases))
     return get_close_matches(command_name, names, n=3, cutoff=0.55)
 
 
 def _help_result(command_name: str) -> SessionCommandResult:
-    commands = [
-        command
-        for command in runtime_interactive_commands()
-        if command.primary.split()[0] in _SUPPORTED_COMMANDS
-    ]
+    commands = runtime_session_commands()
     width = max(len(command.primary) for command in commands)
     lines = [f"{command.primary.ljust(width)}  {command.description}" for command in commands]
     data = {

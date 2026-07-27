@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from kagent.cli.memory import (
@@ -7,7 +8,7 @@ from kagent.cli.memory import (
     compact_runtime_session_memory,
     redact_runtime_session_memory_text,
 )
-from kagent.cli.ui import join_non_empty, summarize_runtime_output
+from kagent.utils.json_output import json_ready
 
 RUNTIME_MEMORY_MAX_TURNS = 12
 _MEMORY_MAX_CHARS = 4000
@@ -107,9 +108,53 @@ def _runtime_memory_answer_from_observations(observations: Any) -> str:
             continue
         tool = str(observation.get("tool", "")).strip()
         status = str(observation.get("status", "")).strip()
-        output_summary = summarize_runtime_output(observation.get("output"))
-        snippets.append(join_non_empty([tool, status, output_summary], " "))
+        output_summary = _summarize_runtime_output(observation.get("output"))
+        snippets.append(_join_non_empty([tool, status, output_summary], " "))
     return "; ".join(snippet for snippet in snippets if snippet)
+
+
+def _summarize_runtime_output(output: Any) -> str:
+    if not isinstance(output, dict) or not output:
+        return ""
+    preferred_keys = [
+        "url",
+        "path",
+        "changed_files",
+        "file_count",
+        "application",
+        "opened",
+        "status_code",
+        "content_type",
+        "artifact_id",
+        "title",
+    ]
+    items = [
+        f"{key}={_short_runtime_value(output[key])}"
+        for key in preferred_keys
+        if key in output
+    ]
+    if not items:
+        items = [
+            f"{key}={_short_runtime_value(output[key])}"
+            for key in sorted(output)[:3]
+        ]
+    return ", ".join(items)
+
+
+def _short_runtime_value(value: Any) -> str:
+    if isinstance(value, str):
+        text = value
+    elif isinstance(value, bool):
+        text = json.dumps(value)
+    elif isinstance(value, (int, float)):
+        text = str(value)
+    else:
+        text = json.dumps(json_ready(value), ensure_ascii=False, sort_keys=True)
+    return text if len(text) <= 96 else text[:93] + "..."
+
+
+def _join_non_empty(values: list[str], separator: str) -> str:
+    return separator.join(value for value in values if value)
 
 
 def _compact_runtime_memory_text(text: str) -> str:

@@ -96,28 +96,6 @@ def default_runtime_history_path(
     return str(kagent_state_dir(source) / "history")
 
 
-def runtime_prompt_history(path: str):
-    if not path:
-        return None
-    try:
-        from prompt_toolkit.history import FileHistory
-    except ImportError:
-        return None
-
-    history_path = Path(path)
-    _prepare_owner_only_history_file(history_path)
-
-    class _RedactingFileHistory(FileHistory):
-        def store_string(self, string: str) -> None:
-            super().store_string(redact_runtime_session_memory_text(string))
-
-        def load_history_strings(self):
-            for item in super().load_history_strings():
-                yield redact_runtime_session_memory_text(item)
-
-    return _RedactingFileHistory(str(history_path))
-
-
 def clear_runtime_history(path: str) -> None:
     if not path:
         return
