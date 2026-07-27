@@ -12,7 +12,33 @@ from kagent.runtime.trace_store import (
     persist_trace,
     prune_runtime_traces,
     prune_traces,
+    safe_trace_file_stem,
+    trace_path_for_run_id,
 )
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, "trace"),
+        ("", "trace"),
+        (0, "trace"),
+        ("../../etc/passwd", "etc_passwd"),
+        ("运行😈", "trace"),
+        ("run-123.ok", "run-123.ok"),
+    ],
+)
+def test_safe_trace_file_stem_preserves_filename_contract(value, expected):
+    assert safe_trace_file_stem(value) == expected
+
+
+def test_trace_path_for_run_id_stays_in_directory_with_safe_stem(tmp_path):
+    trace_dir = tmp_path / "traces"
+
+    trace_path = trace_path_for_run_id("../运行/run-123", str(trace_dir))
+
+    assert trace_path.parent == trace_dir
+    assert trace_path.name == "run-123.json"
 
 
 def test_persist_trace_writes_json_trace_inside_configured_directory(tmp_path):
