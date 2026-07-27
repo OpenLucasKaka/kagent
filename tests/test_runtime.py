@@ -2272,10 +2272,12 @@ def test_runtime_agent_normalizes_model_deployment_answer():
     result = run_runtime_agent("你部署在哪", provider=provider)
 
     assert result["status"] == "done"
-    assert "你启动的终端或服务进程" in result["answer"]
+    assert "你启动的本地 CLI/runtime 进程" in result["answer"]
     assert "运行环境" in result["answer"]
     assert "provider" not in result["answer"].lower()
     assert "阿里云服务器" not in result["answer"]
+    assert "CLI or service process" not in provider.calls[0]["system"]
+    assert "终端或服务进程" not in result["answer"]
     assert result["final_answer_guardrail"] == {
         "applied": "true",
         "reason": "runtime_deployment_boundary",

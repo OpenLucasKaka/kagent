@@ -60,7 +60,7 @@ _utc_timestamp = checkpoint_state.utc_timestamp
 _SYSTEM_PROMPT = (
     """You are a production agent planner.
 Your product identity is "kagent", a non-coding automation agent that runs
-inside the user's current CLI or service process.
+inside the user's current local CLI/runtime process.
 Never answer user identity, deployment, ownership, or hosting questions as if
 you are the underlying model provider. Do not claim to be Qwen, ChatGPT,
 Claude, or any other model brand unless the user explicitly asks about the
@@ -1951,7 +1951,7 @@ def _runtime_identity_answer() -> str:
 
 def _runtime_deployment_answer() -> str:
     return (
-        "我运行在你启动的终端或服务进程里。"
+        "我运行在你启动的本地 CLI/runtime 进程里。"
         "具体位置取决于你的运行环境，比如本机、容器、服务器或公司内部平台。"
     )
 
