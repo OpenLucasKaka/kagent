@@ -665,6 +665,74 @@ def test_stdio_runtime_reuses_and_persists_conversation_memory(monkeypatch, tmp_
     assert memory_path.stat().st_mode & 0o777 == 0o600
 
 
+def test_stdio_runtime_auto_compacts_structured_memory_with_bounded_prompt(
+    monkeypatch,
+    tmp_path,
+):
+    memory_path = tmp_path / "session-memory.json"
+    monkeypatch.setenv("KAGENT_SESSION_MEMORY_PATH", str(memory_path))
+    runtime_goals = []
+    run_runtime_agent = stdio_runtime.run_runtime_agent
+
+    def recording_run_runtime_agent(goal, **kwargs):
+        runtime_goals.append(goal)
+        return run_runtime_agent(goal, **kwargs)
+
+    monkeypatch.setattr(
+        stdio_runtime,
+        "run_runtime_agent",
+        recording_run_runtime_agent,
+    )
+    goals = [
+        "Call me kaka and remember that I prefer concise answers. "
+        "请继续创建 release checklist。",
+        "Remember the deployment region is Shanghai and continue the release rollout.",
+        *[
+            f"Turn {index}: Please continue the rollout. " + ("context " * 140)
+            for index in range(3, 9)
+        ],
+        "What context do you remember?",
+    ]
+    requests = [
+        {
+            "type": "run_request",
+            "goal": goal,
+            "runtime_plan": json.dumps(
+                {
+                    "actions": [],
+                    "final_answer": f"Completed turn {index}. " + ("result " * 100),
+                }
+            ),
+        }
+        for index, goal in enumerate(goals, start=1)
+    ]
+    stdin = io.StringIO("".join(f"{json.dumps(item)}\n" for item in requests))
+    stdout = io.StringIO()
+
+    stdio_runtime.run_stdio_runtime(stdin, stdout)
+
+    events = _jsonl(stdout.getvalue())
+    completed = [event for event in events if event["type"] == "run_completed"]
+    saved = json.loads(memory_path.read_text(encoding="utf-8"))
+    final_runtime_goal = runtime_goals[-1]
+    memory_prompt = final_runtime_goal.split(
+        "Compacted conversation memory from this interactive session:\n",
+        1,
+    )[1].split("\n\nUse the memory above", 1)[0]
+
+    assert len(completed) == len(requests)
+    assert saved["compacted_turn_count"] >= 3
+    assert len(saved["turns"]) == 6
+    assert saved["summary"]
+    assert any("kaka" in fact for fact in saved["facts"])
+    assert any("release checklist" in item for item in saved["open_items"])
+    assert "Summary:" in memory_prompt
+    assert "Durable facts:" in memory_prompt
+    assert "Open items:" in memory_prompt
+    assert len(memory_prompt) <= 4000
+    assert final_runtime_goal.endswith("Current user message:\nWhat context do you remember?")
+
+
 def test_stdio_runtime_resumes_pending_and_remaining_actions(monkeypatch, tmp_path):
     monkeypatch.setenv(
         "KAGENT_SESSION_MEMORY_PATH",

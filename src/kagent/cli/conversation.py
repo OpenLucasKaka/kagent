@@ -16,6 +16,10 @@ _MEMORY_RECENT_TURNS = 6
 _MEMORY_SUMMARY_CHARS = 2400
 _MEMORY_MAX_FACTS = 16
 _MEMORY_MAX_OPEN_ITEMS = 16
+_MEMORY_PROMPT_SUMMARY_CHARS = 1600
+_MEMORY_PROMPT_MAX_FACTS = 4
+_MEMORY_PROMPT_MAX_OPEN_ITEMS = 4
+_MEMORY_PROMPT_LINE_CHARS = 180
 
 
 def runtime_goal_with_memory(
@@ -34,11 +38,9 @@ def runtime_goal_with_memory(
         if assistant:
             recent_lines.append(f"Assistant: {assistant}")
     if recent_lines:
-        memory_lines.append("Recent turns:")
-        memory_lines.extend(recent_lines)
-    memory_text = "\n".join(memory_lines)
-    if len(memory_text) > _MEMORY_MAX_CHARS:
-        memory_text = memory_text[-_MEMORY_MAX_CHARS:]
+        memory_text = _bounded_runtime_memory_context(memory_lines, recent_lines)
+    else:
+        memory_text = "\n".join(memory_lines)
     return (
         "Compacted conversation memory from this interactive session:\n"
         f"{memory_text}\n\n"
@@ -89,14 +91,42 @@ def _runtime_compact_memory_lines(session_memory: RuntimeSessionMemory) -> list[
     lines = []
     if session_memory.summary:
         lines.append("Summary:")
-        lines.extend(f"  {line}" for line in session_memory.summary.splitlines() if line)
+        summary = _bounded_runtime_memory_text(
+            session_memory.summary,
+            _MEMORY_PROMPT_SUMMARY_CHARS,
+        )
+        if summary:
+            lines.append(f"  {summary}")
     if session_memory.facts:
         lines.append("Durable facts:")
-        lines.extend(f"  - {fact}" for fact in session_memory.facts)
+        lines.extend(
+            f"  - {_bounded_runtime_memory_text(fact, _MEMORY_PROMPT_LINE_CHARS)}"
+            for fact in session_memory.facts[-_MEMORY_PROMPT_MAX_FACTS:]
+        )
     if session_memory.open_items:
         lines.append("Open items:")
-        lines.extend(f"  - {item}" for item in session_memory.open_items)
+        lines.extend(
+            f"  - {_bounded_runtime_memory_text(item, _MEMORY_PROMPT_LINE_CHARS)}"
+            for item in session_memory.open_items[-_MEMORY_PROMPT_MAX_OPEN_ITEMS:]
+        )
     return lines
+
+
+def _bounded_runtime_memory_context(
+    structured_lines: list[str],
+    recent_lines: list[str],
+) -> str:
+    lines = [*structured_lines, "Recent turns:"]
+    current_chars = len("\n".join(lines))
+    selected_recent_lines = []
+    for line in reversed(recent_lines):
+        line_chars = len(line) + 1
+        if current_chars + line_chars > _MEMORY_MAX_CHARS:
+            break
+        selected_recent_lines.append(line)
+        current_chars += line_chars
+    lines.extend(reversed(selected_recent_lines))
+    return "\n".join(lines)
 
 
 def _runtime_memory_answer_from_observations(observations: Any) -> str:
@@ -158,10 +188,14 @@ def _join_non_empty(values: list[str], separator: str) -> str:
 
 
 def _compact_runtime_memory_text(text: str) -> str:
+    return _bounded_runtime_memory_text(text, 500)
+
+
+def _bounded_runtime_memory_text(text: str, max_chars: int) -> str:
     compact = " ".join(redact_runtime_session_memory_text(str(text)).split())
-    if len(compact) > 500:
-        return compact[:497] + "..."
-    return compact
+    if len(compact) <= max_chars:
+        return compact
+    return compact[: max_chars - 3] + "..."
 
 
 __all__ = [
