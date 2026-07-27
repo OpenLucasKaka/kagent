@@ -92,10 +92,6 @@ Use only tools that are available to you.
     "kagent runtime; keep delegated goals specific and self-contained.\n"
     "Use skill_list and skill_get when the task may benefit from installed "
     "runtime skills or reusable operating procedures.\n"
-    "Use memory_put and memory_get for configured Redis short-term memory. "
-    "Use memory_remember and memory_recall for configured text-based long-term "
-    "semantic memory. Use memory_upsert and memory_search only when you have "
-    "explicit embedding vectors.\n"
     "Use workspace_history and workspace_diff when reviewing virtual workspace changes, "
     "policy drafts, reports, logs, or persisted working assets.\n"
     "Use workspace_restore only when the user requests rollback, after reading "
@@ -262,15 +258,7 @@ def run_runtime_agent(
     event_sink: Optional[RuntimeEventSink] = None,
     hooks: Optional[List[Any]] = None,
     runtime_workspace_dir: str = "",
-    redis_url: str = "",
-    milvus_url: str = "",
-    embedding_base_url: str = "",
-    embedding_api_key: str = "",
-    embedding_model: str = "",
-    embedding_timeout_seconds: float = 30.0,
-    embedding_max_retries: int = 2,
-    embedding_retry_backoff_seconds: float = 0.25,
-    external_backend_timeout_seconds: float = 2.0,
+    runtime_skills_dir: str = "",
     stream_answers: bool = False,
     checkpointer: Any = None,
 ) -> Dict[str, Any]:
@@ -296,15 +284,7 @@ def run_runtime_agent(
         "goal": goal,
         "provider": provider,
         "runtime_workspace_dir": runtime_workspace_dir,
-        "redis_url": redis_url,
-        "milvus_url": milvus_url,
-        "embedding_base_url": embedding_base_url,
-        "embedding_api_key": embedding_api_key,
-        "embedding_model": embedding_model,
-        "embedding_timeout_seconds": embedding_timeout_seconds,
-        "embedding_max_retries": embedding_max_retries,
-        "embedding_retry_backoff_seconds": embedding_retry_backoff_seconds,
-        "external_backend_timeout_seconds": external_backend_timeout_seconds,
+        "runtime_skills_dir": runtime_skills_dir,
         "stream_answers": stream_answers,
     }
     active_policy = policy or RuntimePolicy()
@@ -317,44 +297,20 @@ def run_runtime_agent(
             policy=active_policy,
             tools=default_runtime_tools(
                 runtime_workspace_dir=runtime_workspace_dir,
-                redis_url=redis_url,
-                milvus_url=milvus_url,
-                embedding_base_url=embedding_base_url,
-                embedding_api_key=embedding_api_key,
-                embedding_model=embedding_model,
-                embedding_timeout_seconds=embedding_timeout_seconds,
-                embedding_max_retries=embedding_max_retries,
-                embedding_retry_backoff_seconds=embedding_retry_backoff_seconds,
-                external_backend_timeout_seconds=external_backend_timeout_seconds,
+                runtime_skills_dir=runtime_skills_dir,
                 include_delegate_tool=False,
             ),
             max_iterations=child_max_iterations,
             metadata=normalized_metadata,
             tags=normalized_tags,
             runtime_workspace_dir=runtime_workspace_dir,
-            redis_url=redis_url,
-            milvus_url=milvus_url,
-            embedding_base_url=embedding_base_url,
-            embedding_api_key=embedding_api_key,
-            embedding_model=embedding_model,
-            embedding_timeout_seconds=embedding_timeout_seconds,
-            embedding_max_retries=embedding_max_retries,
-            embedding_retry_backoff_seconds=embedding_retry_backoff_seconds,
-            external_backend_timeout_seconds=external_backend_timeout_seconds,
+            runtime_skills_dir=runtime_skills_dir,
         )
 
     context["policy"] = active_policy
     context["tools"] = tools or default_runtime_tools(
         runtime_workspace_dir=runtime_workspace_dir,
-        redis_url=redis_url,
-        milvus_url=milvus_url,
-        embedding_base_url=embedding_base_url,
-        embedding_api_key=embedding_api_key,
-        embedding_model=embedding_model,
-        embedding_timeout_seconds=embedding_timeout_seconds,
-        embedding_max_retries=embedding_max_retries,
-        embedding_retry_backoff_seconds=embedding_retry_backoff_seconds,
-        external_backend_timeout_seconds=external_backend_timeout_seconds,
+        runtime_skills_dir=runtime_skills_dir,
         delegate_runner=delegate_child,
     )
     if cancellation_token is not None:
@@ -453,21 +409,7 @@ def _runtime_planner_graph_node(
 
     active_tools = context.get("tools") or default_runtime_tools(
         runtime_workspace_dir=context.get("runtime_workspace_dir", ""),
-        redis_url=context.get("redis_url", ""),
-        milvus_url=context.get("milvus_url", ""),
-        embedding_base_url=context.get("embedding_base_url", ""),
-        embedding_api_key=context.get("embedding_api_key", ""),
-        embedding_model=context.get("embedding_model", ""),
-        embedding_timeout_seconds=context.get("embedding_timeout_seconds", 30.0),
-        embedding_max_retries=context.get("embedding_max_retries", 2),
-        embedding_retry_backoff_seconds=context.get(
-            "embedding_retry_backoff_seconds",
-            0.25,
-        ),
-        external_backend_timeout_seconds=context.get(
-            "external_backend_timeout_seconds",
-            2.0,
-        ),
+        runtime_skills_dir=context.get("runtime_skills_dir", ""),
     )
     context["tools"] = active_tools
     context.setdefault("policy", RuntimePolicy())
@@ -672,24 +614,7 @@ def _runtime_loop_graph_node(
             event_sink=context.get("event_sink"),
             hooks=context.get("hooks"),
             runtime_workspace_dir=context.get("runtime_workspace_dir", ""),
-            redis_url=context.get("redis_url", ""),
-            milvus_url=context.get("milvus_url", ""),
-            embedding_base_url=context.get("embedding_base_url", ""),
-            embedding_api_key=context.get("embedding_api_key", ""),
-            embedding_model=context.get("embedding_model", ""),
-            embedding_timeout_seconds=context.get(
-                "embedding_timeout_seconds",
-                30.0,
-            ),
-            embedding_max_retries=context.get("embedding_max_retries", 2),
-            embedding_retry_backoff_seconds=context.get(
-                "embedding_retry_backoff_seconds",
-                0.25,
-            ),
-            external_backend_timeout_seconds=context.get(
-                "external_backend_timeout_seconds",
-                2.0,
-            ),
+            runtime_skills_dir=context.get("runtime_skills_dir", ""),
             stream_answers=context.get("stream_answers", False),
             initial_planner=initial_planner,
             initial_events=initial_events,
@@ -765,15 +690,7 @@ def _run_runtime_agent_loop(
     event_sink: Optional[RuntimeEventSink] = None,
     hooks: Optional[List[Any]] = None,
     runtime_workspace_dir: str = "",
-    redis_url: str = "",
-    milvus_url: str = "",
-    embedding_base_url: str = "",
-    embedding_api_key: str = "",
-    embedding_model: str = "",
-    embedding_timeout_seconds: float = 30.0,
-    embedding_max_retries: int = 2,
-    embedding_retry_backoff_seconds: float = 0.25,
-    external_backend_timeout_seconds: float = 2.0,
+    runtime_skills_dir: str = "",
     stream_answers: bool = False,
     initial_planner: Dict[str, Any] | None = None,
     initial_events: List[Dict[str, Any]] | None = None,
@@ -807,43 +724,19 @@ def _run_runtime_agent_loop(
             policy=active_policy,
             tools=default_runtime_tools(
                 runtime_workspace_dir=runtime_workspace_dir,
-                redis_url=redis_url,
-                milvus_url=milvus_url,
-                embedding_base_url=embedding_base_url,
-                embedding_api_key=embedding_api_key,
-                embedding_model=embedding_model,
-                embedding_timeout_seconds=embedding_timeout_seconds,
-                embedding_max_retries=embedding_max_retries,
-                embedding_retry_backoff_seconds=embedding_retry_backoff_seconds,
-                external_backend_timeout_seconds=external_backend_timeout_seconds,
+                runtime_skills_dir=runtime_skills_dir,
                 include_delegate_tool=False,
             ),
             max_iterations=child_max_iterations,
             metadata=normalized_metadata,
             tags=normalized_tags,
             runtime_workspace_dir=runtime_workspace_dir,
-            redis_url=redis_url,
-            milvus_url=milvus_url,
-            embedding_base_url=embedding_base_url,
-            embedding_api_key=embedding_api_key,
-            embedding_model=embedding_model,
-            embedding_timeout_seconds=embedding_timeout_seconds,
-            embedding_max_retries=embedding_max_retries,
-            embedding_retry_backoff_seconds=embedding_retry_backoff_seconds,
-            external_backend_timeout_seconds=external_backend_timeout_seconds,
+            runtime_skills_dir=runtime_skills_dir,
         )
 
     active_tools = tools or default_runtime_tools(
         runtime_workspace_dir=runtime_workspace_dir,
-        redis_url=redis_url,
-        milvus_url=milvus_url,
-        embedding_base_url=embedding_base_url,
-        embedding_api_key=embedding_api_key,
-        embedding_model=embedding_model,
-        embedding_timeout_seconds=embedding_timeout_seconds,
-        embedding_max_retries=embedding_max_retries,
-        embedding_retry_backoff_seconds=embedding_retry_backoff_seconds,
-        external_backend_timeout_seconds=external_backend_timeout_seconds,
+        runtime_skills_dir=runtime_skills_dir,
         delegate_runner=delegate_child,
     )
     active_approvals = set(approved_action_ids or set())

@@ -53,15 +53,7 @@ class RuntimeGraphContext(TypedDict, total=False):
     event_sink: RuntimeEventSink
     hooks: List[Any]
     runtime_workspace_dir: str
-    redis_url: str
-    milvus_url: str
-    embedding_base_url: str
-    embedding_api_key: str
-    embedding_model: str
-    embedding_timeout_seconds: float
-    embedding_max_retries: int
-    embedding_retry_backoff_seconds: float
-    external_backend_timeout_seconds: float
+    runtime_skills_dir: str
     stream_answers: bool
     planner_plan_cache: Dict[str, Dict[str, Any]]
     prepared_action_cache: Dict[str, Dict[str, Any]]

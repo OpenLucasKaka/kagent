@@ -62,7 +62,7 @@ def test_runtime_graph_runs_codex_style_runtime_through_langgraph():
     assert final_state["result"]["observations"][0]["output"] == {"text": "hello"}
 
 
-def test_runtime_checkpointer_persists_only_durable_graph_state():
+def test_runtime_checkpointer_persists_only_durable_graph_state(tmp_path):
     checkpointer = InMemorySaver()
     provider = FakeLLMProvider('{"actions":[],"final_answer":"done"}')
 
@@ -70,7 +70,7 @@ def test_runtime_checkpointer_persists_only_durable_graph_state():
         "persist safe state sk-checkpoint-secret",
         provider=provider,
         run_id="durable-state-run",
-        embedding_api_key="checkpoint-secret",
+        runtime_workspace_dir=str(tmp_path / "checkpoint-secret"),
         checkpointer=checkpointer,
     )
 

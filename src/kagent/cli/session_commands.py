@@ -66,18 +66,6 @@ _ACTION_GROUPS = (
         "Use installed skills and delegate bounded subtasks.",
     ),
     (
-        "Connected memory",
-        {
-            "memory_get",
-            "memory_put",
-            "memory_recall",
-            "memory_remember",
-            "memory_search",
-            "memory_upsert",
-        },
-        "Read and write configured short-term or semantic memory stores.",
-    ),
-    (
         "Runtime workspace",
         {
             "workspace_diff",
