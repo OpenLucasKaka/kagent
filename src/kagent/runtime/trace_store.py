@@ -6,7 +6,7 @@ import os
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Sequence
 
 from kagent.runtime import RUNTIME_TRACE_TYPE
 from kagent.utils.json_output import format_and_write_json, json_ready
@@ -84,26 +84,30 @@ def prune_traces(
     trace_dir: str | Path,
     *,
     max_age_seconds: float,
+    max_count: int,
     now: float | None = None,
     dry_run: bool = True,
 ) -> Dict[str, Any]:
     if max_age_seconds < 0:
         raise ValueError("max_age_seconds must be non-negative")
+    if max_count < 0:
+        raise ValueError("max_count must be non-negative")
     output_dir = Path(trace_dir)
     current_time = time.time() if now is None else now
     cutoff = current_time - max_age_seconds
-    scanned = 0
-    matched = 0
+    candidates: list[tuple[float, str, Path]] = []
     deleted = 0
     errors = []
 
     for path in sorted(output_dir.glob("*.json")):
         if path.is_symlink() or not path.is_file():
             continue
-        scanned += 1
-        if path.stat().st_mtime > cutoff:
+        candidates.append((path.stat().st_mtime, str(path), path))
+
+    matched_paths = _paths_selected_for_pruning(candidates, cutoff, max_count)
+    for _modified_at, _path_key, path in sorted(candidates):
+        if path not in matched_paths:
             continue
-        matched += 1
         if dry_run:
             continue
         try:
@@ -116,10 +120,10 @@ def prune_traces(
         "trace_dir": str(output_dir),
         "max_age_seconds": int(max_age_seconds),
         "dry_run": dry_run,
-        "scanned": scanned,
-        "matched": matched,
+        "scanned": len(candidates),
+        "matched": len(matched_paths),
         "deleted": deleted,
-        "kept": scanned - matched,
+        "kept": len(candidates) - len(matched_paths),
         "errors": errors,
     }
 
@@ -128,12 +132,15 @@ def prune_runtime_traces(
     trace_dir: str | Path,
     *,
     max_age_seconds: float,
+    max_count: int,
     statuses: tuple[str, ...] = DEFAULT_RUNTIME_RETENTION_STATUSES,
     now: float | None = None,
     dry_run: bool = True,
 ) -> Dict[str, Any]:
     if max_age_seconds < 0:
         raise ValueError("max_age_seconds must be non-negative")
+    if max_count < 0:
+        raise ValueError("max_count must be non-negative")
     normalized_statuses = tuple(sorted({status for status in statuses if status}))
     if not normalized_statuses:
         raise ValueError("statuses must contain at least one runtime status")
@@ -151,6 +158,7 @@ def prune_runtime_traces(
     unreadable = 0
     matched_by_status: Dict[str, str] = {}
     errors = []
+    candidates: list[tuple[float, str, Path, str]] = []
 
     for path in sorted(output_dir.glob("*.json")):
         if path.is_symlink() or not path.is_file():
@@ -180,8 +188,20 @@ def prune_runtime_traces(
         if status not in normalized_statuses:
             skipped_status += 1
             continue
-        if path.stat().st_mtime > cutoff:
-            skipped_fresh += 1
+        candidates.append((path.stat().st_mtime, str(path), path, status))
+
+    matched_paths = _paths_selected_for_pruning(
+        [
+            (modified_at, path_key, path)
+            for modified_at, path_key, path, _status in candidates
+        ],
+        cutoff,
+        max_count,
+    )
+    for modified_at, _path_key, path, status in sorted(candidates):
+        if path not in matched_paths:
+            if modified_at > cutoff:
+                skipped_fresh += 1
             continue
         matched += 1
         matched_by_status[status] = str(int(matched_by_status.get(status, "0")) + 1)
@@ -213,7 +233,20 @@ def prune_runtime_traces(
     }
 
 
-def main() -> None:
+def _paths_selected_for_pruning(
+    candidates: Sequence[tuple[float, str, Path]],
+    cutoff: float,
+    max_count: int,
+) -> set[Path]:
+    ordered = sorted(candidates)
+    selected = {candidate[2] for candidate in ordered if candidate[0] <= cutoff}
+    if max_count:
+        excess_count = max(0, len(ordered) - max_count)
+        selected.update(candidate[2] for candidate in ordered[:excess_count])
+    return selected
+
+
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Prune persisted kagent trace JSON files."
     )
@@ -228,6 +261,12 @@ def main() -> None:
         "--delete",
         action="store_true",
         help="Delete matched traces. Without this flag the command is a dry run.",
+    )
+    parser.add_argument(
+        "--max-count",
+        type=int,
+        default=0,
+        help="Keep at most this many eligible traces. Zero disables count pruning.",
     )
     parser.add_argument(
         "--runtime-only",
@@ -259,9 +298,11 @@ def main() -> None:
             "or delete errors are reported."
         ),
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.max_age_days < 0:
         parser.error("--max-age-days must be non-negative")
+    if args.max_count < 0:
+        parser.error("--max-count must be non-negative")
     if args.runtime_only:
         statuses = tuple(
             status.strip() for status in args.statuses.split(",") if status.strip()
@@ -269,6 +310,7 @@ def main() -> None:
         summary = prune_runtime_traces(
             args.trace_dir,
             max_age_seconds=args.max_age_days * 24 * 60 * 60,
+            max_count=args.max_count,
             statuses=statuses,
             dry_run=not args.delete,
         )
@@ -276,11 +318,13 @@ def main() -> None:
         summary = prune_traces(
             args.trace_dir,
             max_age_seconds=args.max_age_days * 24 * 60 * 60,
+            max_count=args.max_count,
             dry_run=not args.delete,
         )
     print(format_and_write_json(summary, args.output))
     if args.fail_on_errors and _trace_prune_has_errors(summary):
-        raise SystemExit(1)
+        return 1
+    return 0
 
 
 def _trace_prune_has_errors(summary: Dict[str, Any]) -> bool:
@@ -298,4 +342,4 @@ def _summary_int(value: Any) -> int:
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

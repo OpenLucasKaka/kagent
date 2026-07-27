@@ -129,6 +129,7 @@ def test_prune_traces_dry_run_reports_old_trace_files_without_deleting(tmp_path)
     summary = prune_traces(
         tmp_path,
         max_age_seconds=3_600,
+        max_count=0,
         now=10_000.0,
         dry_run=True,
     )
@@ -163,6 +164,7 @@ def test_prune_traces_delete_removes_only_old_trace_json_files(tmp_path):
     summary = prune_traces(
         tmp_path,
         max_age_seconds=3_600,
+        max_count=0,
         now=10_000.0,
         dry_run=False,
     )
@@ -184,6 +186,7 @@ def test_prune_traces_skips_symlink_trace_files(tmp_path):
     summary = prune_traces(
         tmp_path,
         max_age_seconds=3_600,
+        max_count=0,
         now=10_000.0,
         dry_run=False,
     )
@@ -193,6 +196,53 @@ def test_prune_traces_skips_symlink_trace_files(tmp_path):
     assert summary["deleted"] == 0
     assert symlink_trace.is_symlink()
     assert outside_trace.exists()
+
+
+def test_prune_traces_count_limit_deletes_oldest_with_path_tiebreaker(tmp_path):
+    alpha = tmp_path / "alpha.json"
+    beta = tmp_path / "beta.json"
+    gamma = tmp_path / "gamma.json"
+    for path in (alpha, beta, gamma):
+        path.write_text("{}\n", encoding="utf-8")
+    os.utime(alpha, (100.0, 100.0))
+    os.utime(beta, (100.0, 100.0))
+    os.utime(gamma, (200.0, 200.0))
+
+    summary = prune_traces(
+        tmp_path,
+        max_age_seconds=1_000,
+        max_count=2,
+        now=1_000.0,
+        dry_run=False,
+    )
+
+    assert summary["matched"] == 1
+    assert summary["deleted"] == 1
+    assert not alpha.exists()
+    assert beta.exists()
+    assert gamma.exists()
+
+
+def test_prune_traces_count_limit_keeps_exact_boundary(tmp_path):
+    for name in ("alpha.json", "beta.json"):
+        path = tmp_path / name
+        path.write_text("{}\n", encoding="utf-8")
+        os.utime(path, (100.0, 100.0))
+
+    summary = prune_traces(
+        tmp_path,
+        max_age_seconds=1_000,
+        max_count=2,
+        now=1_000.0,
+        dry_run=False,
+    )
+
+    assert summary["matched"] == 0
+    assert summary["deleted"] == 0
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "alpha.json",
+        "beta.json",
+    ]
 
 
 def test_prune_runtime_traces_dry_run_matches_only_old_terminal_runtime_traces(
@@ -249,6 +299,7 @@ def test_prune_runtime_traces_dry_run_matches_only_old_terminal_runtime_traces(
     summary = prune_runtime_traces(
         tmp_path,
         max_age_seconds=3_600,
+        max_count=0,
         now=10_000.0,
         dry_run=True,
     )
@@ -305,6 +356,7 @@ def test_prune_runtime_traces_delete_removes_only_old_terminal_runtime_traces(
     summary = prune_runtime_traces(
         tmp_path,
         max_age_seconds=3_600,
+        max_count=0,
         now=10_000.0,
         dry_run=False,
     )
@@ -338,6 +390,7 @@ def test_prune_runtime_traces_skips_symlink_trace_files(tmp_path):
     summary = prune_runtime_traces(
         tmp_path,
         max_age_seconds=3_600,
+        max_count=0,
         now=10_000.0,
         dry_run=False,
     )
@@ -348,6 +401,71 @@ def test_prune_runtime_traces_skips_symlink_trace_files(tmp_path):
     assert summary["deleted"] == 0
     assert symlink_trace.is_symlink()
     assert outside_trace.exists()
+
+
+def test_prune_runtime_traces_count_limit_only_counts_retained_statuses(tmp_path):
+    eligible_paths = []
+    for index, name in enumerate(("alpha", "beta", "gamma"), start=1):
+        eligible_paths.append(
+            Path(
+                persist_trace(
+                    {
+                        "trace_type": "codex_runtime",
+                        "run_id": name,
+                        "status": "done",
+                    },
+                    str(tmp_path),
+                )
+            )
+        )
+        os.utime(eligible_paths[-1], (index * 100.0, index * 100.0))
+    pending = Path(
+        persist_trace(
+            {
+                "trace_type": "codex_runtime",
+                "run_id": "pending",
+                "status": "requires_approval",
+            },
+            str(tmp_path),
+        )
+    )
+    legacy = Path(persist_trace({"run_id": "legacy", "status": "done"}, str(tmp_path)))
+    os.utime(pending, (50.0, 50.0))
+    os.utime(legacy, (25.0, 25.0))
+
+    summary = prune_runtime_traces(
+        tmp_path,
+        max_age_seconds=1_000,
+        max_count=2,
+        now=1_000.0,
+        dry_run=False,
+    )
+
+    assert summary["scanned"] == 5
+    assert summary["runtime_scanned"] == 4
+    assert summary["matched"] == 1
+    assert summary["deleted"] == 1
+    assert summary["protected_pending"] == 1
+    assert summary["skipped_non_runtime"] == 1
+    assert not eligible_paths[0].exists()
+    assert eligible_paths[1].exists()
+    assert eligible_paths[2].exists()
+    assert pending.exists()
+    assert legacy.exists()
+
+
+def test_trace_store_main_accepts_argv_and_returns_success(tmp_path, capsys):
+    old_trace = tmp_path / "old.json"
+    old_trace.write_text("{}\n", encoding="utf-8")
+    os.utime(old_trace, (1_000.0, 1_000.0))
+
+    exit_code = runtime_trace_store.main(
+        [str(tmp_path), "--max-age-days", "1"]
+    )
+
+    payload = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert payload["matched"] == 1
 
 
 def test_trace_store_module_prunes_traces_in_dry_run_mode(tmp_path):
