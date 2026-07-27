@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Removed
+
+- Removed `kagent-serve` and deployment assets, including the current-product
+  guides for the local web API, authentication, traffic controls, readiness,
+  dashboards, containers, and cluster operation.
+- Removed external integrations and their tools for Redis, Milvus, Kafka, and
+  embedding-backed memory; the product now documents only the local workspace,
+  local tools, and per-session state used by the CLI.
+- Removed the classic Python terminal UI, its `--classic`, `--interactive`,
+  `--interactive-json`, and `--session-memory` options, its extra slash
+  commands, and its `prompt_toolkit` history path. Bare TTY launches use Ink and
+  exit directly when Ink cannot start.
+
 ## 0.1.10 - 2026-07-13
 
 ### Fixed
