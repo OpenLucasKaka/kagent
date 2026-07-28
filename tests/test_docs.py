@@ -151,6 +151,29 @@ def test_architecture_documents_only_the_interactive_and_one_shot_paths():
     assert "presentation" in architecture
 
 
+def test_project_structure_document_links_only_real_project_paths():
+    readme = Path("README.md").read_text()
+    structure_path = Path("docs/project-structure.md")
+    structure = structure_path.read_text()
+
+    assert str(structure_path) in readme
+    documented_paths = set(
+        re.findall(
+            r"`((?:src/kagent|npm/(?:src|bin|lib)|scripts|tests)/[^`\s]+)`",
+            structure,
+        )
+    )
+    assert documented_paths
+    missing = sorted(
+        path
+        for path in documented_paths
+        if not (list(Path().glob(path)) if "*" in path else Path(path).exists())
+    )
+    assert missing == []
+    for phrase in OBSOLETE_CURRENT_GUIDANCE:
+        assert phrase not in structure
+
+
 def test_current_product_docs_do_not_publish_removed_product_guidance():
     # Deliberately excludes historical docs/superpowers/**,
     # docs/iteration_log.md, and released CHANGELOG sections.

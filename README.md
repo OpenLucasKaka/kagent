@@ -180,6 +180,7 @@ provider = FakeLLMProvider(
 result = run_runtime_agent("capture hello", provider=provider)
 ```
 
-See `docs/architecture.md` for the two execution paths, `docs/operations.md`
-for local operation, `SECURITY.md` for local security boundaries, and
-`CHANGELOG.md` for release history.
+See `docs/project-structure.md` for the maintainer code map,
+`docs/architecture.md` for runtime design, `docs/operations.md` for local
+operation, `SECURITY.md` for security boundaries, and `CHANGELOG.md` for
+release history.
