@@ -23,6 +23,7 @@ def test_npm_pack_excludes_typescript_sources_and_test_modules():
 
     assert not any(path.startswith("npm/src/") for path in files)
     assert not any(".test." in path for path in files)
+    assert not any(".egg-info/" in path for path in files)
 
 
 def test_npm_package_declares_daily_use_bins():
@@ -62,7 +63,7 @@ def test_npm_package_ships_python_runtime_sources():
     package_json = json.loads(Path("package.json").read_text(encoding="utf-8"))
 
     assert "pyproject.toml" in package_json["files"]
-    assert "src" in package_json["files"]
+    assert "src/kagent" in package_json["files"]
     assert "npm/bin" in package_json["files"]
     assert "npm/lib" in package_json["files"]
 
