@@ -1132,6 +1132,45 @@ def test_stdio_runtime_queues_latest_steering_instruction_for_active_run(
     assert consumed == [("latest update", "2")]
 
 
+def test_stdio_adapter_delivers_steering_before_active_run_completes(
+    monkeypatch,
+    tmp_path,
+):
+    monkeypatch.setenv(
+        "KAGENT_SESSION_MEMORY_PATH",
+        str(tmp_path / "session-memory.json"),
+    )
+    consumed = []
+
+    def fake_run_runtime_agent(goal, **kwargs):
+        deadline = time.monotonic() + 0.5
+        while time.monotonic() < deadline:
+            instruction, revision = kwargs["steering_buffer"].consume()
+            if instruction:
+                consumed.append((instruction, revision))
+                break
+            time.sleep(0.01)
+        return {"status": "done", "answer": "updated", "goal": goal}
+
+    monkeypatch.setattr(stdio_runtime, "run_runtime_agent", fake_run_runtime_agent)
+    stdin = io.StringIO(
+        "".join(
+            f"{json.dumps(request)}\n"
+            for request in (
+                {"type": "run_request", "goal": "first", "runtime_plan": "{}"},
+                {"type": "steer_request", "instruction": "use the smaller API"},
+            )
+        )
+    )
+    stdout = io.StringIO()
+
+    stdio_runtime.run_stdio_runtime(stdin, stdout)
+
+    event_types = [event["type"] for event in _jsonl(stdout.getvalue())]
+    assert event_types.index("run_steer_queued") < event_types.index("run_completed")
+    assert consumed == [("use the smaller API", "1")]
+
+
 def test_stdio_runtime_rejects_steering_without_active_run(tmp_path):
     stdout = io.StringIO()
     session = stdio_runtime.StdioRuntimeSession(

@@ -687,10 +687,14 @@ def run_stdio_runtime(stdin: TextIO, stdout: TextIO) -> None:
         except ValueError as exc:
             session._fail("invalid_json", str(exc))
             continue
-        if request.get("type") != "cancel_request":
+        if not _is_live_control_request(request):
             session.wait_until_idle()
         session.handle(request)
     session.wait_until_idle()
+
+
+def _is_live_control_request(request: Request) -> bool:
+    return request.get("type") in {"cancel_request", "steer_request"}
 
 
 def _parse_request(line: str) -> Request:
