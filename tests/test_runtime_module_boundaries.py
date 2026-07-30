@@ -13,6 +13,7 @@ from kagent.runtime.checkpoint_state import (
     checkpoint_plan_projection,
     checkpoint_safe_value,
 )
+from kagent.runtime.run_coordinator import RunCoordinator
 
 
 def test_checkpoint_handoff_keeps_original_plan_out_of_projection():
@@ -56,6 +57,14 @@ def test_stdio_module_is_transport_and_session_has_lifecycle_ownership():
     source = Path("src/kagent/cli/stdio_runtime.py").read_text(encoding="utf-8")
     assert "threading.Thread" not in source
     assert "class PendingApproval" not in source
+
+
+def test_agent_module_composes_graph_and_coordinator_owns_run_loop():
+    agent_source = Path("src/kagent/runtime/agent.py").read_text(encoding="utf-8")
+
+    assert "def build_runtime_graph(" in agent_source
+    assert RunCoordinator.__module__ == "kagent.runtime.run_coordinator"
+    assert "def _run_runtime_agent_loop(" not in agent_source
 
 
 def test_source_ownership_keeps_checkpoint_contract_independent():
