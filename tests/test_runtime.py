@@ -267,9 +267,7 @@ def test_planner_checkpoint_keeps_sensitive_input_out_of_state_without_corruptio
 
     assert resumed["result"]["status"] == "done"
     assert executed_values == ["checkpoint-secret"]
-    assert context.get("planner_plan_cache") == {}
-    assert context.get("prepared_action_cache") == {}
-    assert context.get("executing_action_cache") == {}
+    assert context["checkpoint_handoff"].is_empty
 
     fresh_checkpointer = InMemorySaver()
     fresh_graph = build_runtime_graph(
@@ -307,7 +305,7 @@ def test_planner_checkpoint_keeps_sensitive_input_out_of_state_without_corruptio
         "planner_checkpoint_sensitive_input"
     )
     assert executed_values == ["checkpoint-secret"]
-    assert context.get("planner_plan_cache") == {}
+    assert context["checkpoint_handoff"].is_empty
 
 
 def test_planner_checkpoint_refuses_sensitive_resume_without_original_plan_cache():
@@ -543,9 +541,7 @@ def test_single_action_cancelled_after_execution_marker_does_not_run_tool():
     assert resumed["result"]["status"] == "cancelled"
     assert resumed["result"]["error_code"] == "run_cancelled"
     assert executions == []
-    assert context.get("planner_plan_cache") == {}
-    assert context.get("prepared_action_cache") == {}
-    assert context.get("executing_action_cache") == {}
+    assert context["checkpoint_handoff"].is_empty
 
 
 def test_single_action_pending_steering_after_planner_replans_before_tool():
@@ -647,9 +643,7 @@ def test_single_action_steered_after_execution_marker_does_not_run_tool():
     assert resumed["result"]["status"] == "done"
     assert resumed["result"]["answer"] == "updated answer"
     assert executions == []
-    assert context.get("planner_plan_cache") == {}
-    assert context.get("prepared_action_cache") == {}
-    assert context.get("executing_action_cache") == {}
+    assert context["checkpoint_handoff"].is_empty
 
 
 def test_single_action_steering_during_tool_preserves_observation_for_replan():

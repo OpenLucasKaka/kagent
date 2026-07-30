@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import copy
 import time
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Protocol, TypedDict
+from uuid import uuid4
 
 from kagent.runtime.cancellation import RuntimeCancellationToken
 from kagent.runtime.policy import RuntimePolicy
@@ -26,6 +28,90 @@ class RuntimeToolSpecProtocol(Protocol):
     """The graph context needs only the tool identity, not the registry Module."""
 
     name: str
+
+
+class CheckpointHandoff:
+    """Keep original action data in-process while checkpoints see projections.
+
+    A handoff advances one plan through planned, prepared, and executing phases.
+    Tokens bind checkpoint state to the matching in-memory value; consuming an
+    executing value before a side effect prevents uncertain work from replaying.
+    """
+
+    def __init__(self) -> None:
+        self._planned: tuple[str, Dict[str, Any]] | None = None
+        self._prepared: tuple[str, Dict[str, Any]] | None = None
+        self._executing: tuple[str, Dict[str, Any]] | None = None
+
+    @property
+    def is_empty(self) -> bool:
+        return not any((self._planned, self._prepared, self._executing))
+
+    def store_planned(
+        self,
+        plan: Dict[str, Any],
+    ) -> tuple[str, Dict[str, Any]]:
+        token = str(uuid4())
+        projection, _changed = checkpoint_plan_projection(plan)
+        self.clear()
+        self._planned = (token, copy.deepcopy(plan))
+        return token, projection
+
+    def read_planned(self, token: str) -> Dict[str, Any] | None:
+        if self._planned is None or self._planned[0] != token:
+            return None
+        return copy.deepcopy(self._planned[1])
+
+    def consume_planned(self, token: str) -> Dict[str, Any] | None:
+        plan = self.read_planned(token)
+        if plan is not None:
+            self._planned = None
+        return plan
+
+    def discard_planned(self, token: str = "") -> None:
+        if self._planned is not None and (not token or self._planned[0] == token):
+            self._planned = None
+
+    def prepare_action(self, plan_token: str, action: Dict[str, Any]) -> str:
+        if self._planned is not None and self._planned[0] != plan_token:
+            return ""
+        self._planned = None
+        token = str(uuid4())
+        self._prepared = (token, copy.deepcopy(action))
+        return token
+
+    def discard_prepared(self, token: str = "") -> None:
+        if self._prepared is not None and (
+            not token or self._prepared[0] == token
+        ):
+            self._prepared = None
+
+    def mark_executing(self, prepared_token: str) -> str:
+        if self._prepared is None or self._prepared[0] != prepared_token:
+            return ""
+        action = self._prepared[1]
+        self._prepared = None
+        token = str(uuid4())
+        self._executing = (token, action)
+        return token
+
+    def consume_executing(self, token: str) -> Dict[str, Any] | None:
+        if self._executing is None or self._executing[0] != token:
+            return None
+        action = copy.deepcopy(self._executing[1])
+        self._executing = None
+        return action
+
+    def discard_executing(self, token: str = "") -> None:
+        if self._executing is not None and (
+            not token or self._executing[0] == token
+        ):
+            self._executing = None
+
+    def clear(self) -> None:
+        self._planned = None
+        self._prepared = None
+        self._executing = None
 
 
 class RuntimeGraphState(TypedDict, total=False):
@@ -60,9 +146,15 @@ class RuntimeGraphContext(TypedDict, total=False):
     runtime_workspace_dir: str
     runtime_skills_dir: str
     stream_answers: bool
-    planner_plan_cache: Dict[str, Dict[str, Any]]
-    prepared_action_cache: Dict[str, Dict[str, Any]]
-    executing_action_cache: Dict[str, Dict[str, Any]]
+    checkpoint_handoff: CheckpointHandoff
+
+
+def ensure_checkpoint_handoff(context: RuntimeGraphContext) -> CheckpointHandoff:
+    handoff = context.get("checkpoint_handoff")
+    if handoff is None:
+        handoff = CheckpointHandoff()
+        context["checkpoint_handoff"] = handoff
+    return handoff
 
 
 def checkpoint_safe_value(value: Any) -> Any:

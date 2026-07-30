@@ -7,11 +7,48 @@ from kagent.runtime.action_graph import (
     prepare_action_graph_node,
 )
 from kagent.runtime.checkpoint_state import (
+    CheckpointHandoff,
     RuntimeGraphContext,
     RuntimeGraphState,
     checkpoint_plan_projection,
     checkpoint_safe_value,
 )
+
+
+def test_checkpoint_handoff_keeps_original_plan_out_of_projection():
+    handoff = CheckpointHandoff()
+    sensitive_plan = {
+        "actions": [
+            {
+                "id": "step-1",
+                "tool": "note",
+                "input": {"api_key": "secret-value"},
+            }
+        ]
+    }
+
+    token, projection = handoff.store_planned(sensitive_plan)
+
+    assert "secret-value" not in str(projection)
+    assert handoff.consume_planned(token) == sensitive_plan
+    assert handoff.consume_planned(token) is None
+
+
+def test_checkpoint_handoff_advances_action_once_before_side_effects():
+    handoff = CheckpointHandoff()
+    plan_token, _projection = handoff.store_planned({"actions": []})
+    action = {
+        "id": "step-1",
+        "tool": "note",
+        "input": {"text": "hello"},
+    }
+
+    prepared_token = handoff.prepare_action(plan_token, action)
+    execution_token = handoff.mark_executing(prepared_token)
+
+    assert handoff.consume_executing(execution_token) == action
+    assert handoff.consume_executing(execution_token) is None
+    assert handoff.is_empty
 
 
 def test_stdio_module_is_transport_and_session_has_lifecycle_ownership():

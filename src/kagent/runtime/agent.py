@@ -53,9 +53,9 @@ RuntimeEventSink = checkpoint_state.RuntimeEventSink
 RuntimeGraphContext = checkpoint_state.RuntimeGraphContext
 RuntimeGraphState = checkpoint_state.RuntimeGraphState
 _append_graph_phase = checkpoint_state.append_graph_phase
-_checkpoint_plan_projection = checkpoint_state.checkpoint_plan_projection
 _checkpoint_safe_value = checkpoint_state.checkpoint_safe_value
 _duration_since = checkpoint_state.duration_since
+_ensure_checkpoint_handoff = checkpoint_state.ensure_checkpoint_handoff
 _timing_fields = checkpoint_state.timing_fields
 _utc_timestamp = checkpoint_state.utc_timestamp
 
@@ -502,13 +502,10 @@ def _runtime_planner_graph_node(
 
     timing = _timing_fields(planner_started_at, planner_timer)
     raw_plan = plan.to_dict()
-    checkpoint_plan, plan_redacted = _checkpoint_plan_projection(raw_plan)
-    plan_cache_token = str(uuid4())
-    planner_plan_cache = context.setdefault("planner_plan_cache", {})
-    planner_plan_cache[run_id] = {
-        "token": plan_cache_token,
-        "plan": copy.deepcopy(raw_plan),
-    }
+    plan_cache_token, checkpoint_plan = _ensure_checkpoint_handoff(
+        context
+    ).store_planned(raw_plan)
+    plan_redacted = checkpoint_plan != raw_plan
     event = {
         "node": "planner",
         "status": "ok",
@@ -557,20 +554,16 @@ def _runtime_loop_graph_node(
     initial_planner = copy.deepcopy(state.get("initial_planner"))
     initial_events = list(state.get("initial_events") or [])
     initial_action_outcome = copy.deepcopy(state.get("initial_action_outcome"))
+    handoff = _ensure_checkpoint_handoff(context)
     if (
         initial_action_outcome is None
         and initial_planner
         and initial_planner.get("status") == "ok"
     ):
-        run_id = str(state.get("run_id", ""))
-        cache_entry = (context.get("planner_plan_cache") or {}).get(run_id)
         expected_cache_token = str(initial_planner.get("plan_cache_token", ""))
-        if (
-            isinstance(cache_entry, dict)
-            and cache_entry.get("token") == expected_cache_token
-            and isinstance(cache_entry.get("plan"), dict)
-        ):
-            initial_planner["plan"] = copy.deepcopy(cache_entry["plan"])
+        original_plan = handoff.consume_planned(expected_cache_token)
+        if original_plan is not None:
+            initial_planner["plan"] = original_plan
         elif initial_planner.get("plan_redacted"):
             initial_planner = {
                 "status": "failed",
@@ -594,12 +587,8 @@ def _runtime_loop_graph_node(
                     "duration_seconds": "0.0000",
                 }
             )
-        if isinstance(context.get("planner_plan_cache"), dict):
-            context["planner_plan_cache"].pop(run_id, None)
     elif initial_action_outcome is not None:
-        planner_cache = context.get("planner_plan_cache")
-        if isinstance(planner_cache, dict):
-            planner_cache.pop(str(state.get("run_id", "")), None)
+        handoff.clear()
     result = _checkpoint_safe_value(
         _run_runtime_agent_loop(
             str(context.get("goal", state.get("goal", ""))),
