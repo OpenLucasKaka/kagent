@@ -12,7 +12,8 @@ const runtime_client_1 = require("./runtime-client");
 const provider_setup_1 = require("./provider-setup");
 const terminal_input_1 = require("./terminal-input");
 const transcript_1 = require("./transcript");
-const ui_components_1 = require("./ui-components");
+const ink_views_1 = require("./ink-views");
+const terminal_layout_1 = require("./terminal-layout");
 function shouldRenderInteractivePrompt(status, input = "") {
     return status === "idle" || status === "approval" || status === "error" || input !== "";
 }
@@ -21,6 +22,7 @@ function shouldRenderSessionHeader(status, transcriptEntryCount) {
 }
 function KagentInkApp({ React, Ink, runtimeSessionFactory = runtime_client_1.createRuntimeSessionClient, terminalCursor, }) {
     const { Box, Text } = Ink;
+    const views = (0, ink_views_1.createInkViews)({ React, Box, Text });
     const app = Ink.useApp();
     const { internal_eventEmitter: inputEvents, setRawMode } = Ink.useStdin();
     const [runtime] = React.useState(() => runtimeSessionFactory());
@@ -126,7 +128,7 @@ function KagentInkApp({ React, Ink, runtimeSessionFactory = runtime_client_1.cre
             return undefined;
         }
         const timer = setInterval(() => {
-            setFrame((current) => (current + 1) % ui_components_1.TERMINAL_SPINNER_FRAMES.length);
+            setFrame((current) => (current + 1) % ink_views_1.TERMINAL_SPINNER_FRAMES.length);
         }, 90);
         return () => clearInterval(timer);
     }, [React, setup?.stage, status]);
@@ -146,7 +148,7 @@ function KagentInkApp({ React, Ink, runtimeSessionFactory = runtime_client_1.cre
         return () => clearInterval(timer);
     }, [React, setup?.stage, status]);
     function handleTerminalInput(value, key) {
-        const promptLayout = (0, ui_components_1.createTerminalLayout)(terminalSize.columns, terminalSize.rows, {
+        const promptLayout = (0, terminal_layout_1.createTerminalLayout)(terminalSize.columns, terminalSize.rows, {
             approval: approval !== null,
             commandMenu: false,
             introVisible: transcript.entries.length === 0,
@@ -226,7 +228,7 @@ function KagentInkApp({ React, Ink, runtimeSessionFactory = runtime_client_1.cre
         }
     }
     function pageTranscript(direction) {
-        const pagingLayout = (0, ui_components_1.createTerminalLayout)(terminalSize.columns, terminalSize.rows, {
+        const pagingLayout = (0, terminal_layout_1.createTerminalLayout)(terminalSize.columns, terminalSize.rows, {
             approval: approval !== null,
             commandMenu: status === "idle" && commandMenu ? commandMenu : false,
             introVisible: transcript.entries.length === 0,
@@ -257,32 +259,26 @@ function KagentInkApp({ React, Ink, runtimeSessionFactory = runtime_client_1.cre
     }
     if (setup) {
         terminalCursor?.update(null);
-        const layout = (0, ui_components_1.createTerminalLayout)(terminalSize.columns, terminalSize.rows, {
+        const layout = (0, terminal_layout_1.createTerminalLayout)(terminalSize.columns, terminalSize.rows, {
             approval: false,
             commandMenu: false,
             activity: null,
         });
         if (layout.tooNarrow) {
-            return React.createElement(ui_components_1.NarrowTerminal, { React, Box, Text });
+            return views.NarrowTerminal({});
         }
-        return React.createElement(Box, { flexDirection: "column", paddingX: layout.horizontalPadding }, React.createElement(ui_components_1.Header, {
-            React,
-            Box,
-            Text,
+        return React.createElement(Box, { flexDirection: "column", paddingX: layout.horizontalPadding }, views.Header({
             compact: layout.compact,
             provider: null,
             setup: true,
             workspace: process.cwd(),
-        }), React.createElement(ui_components_1.ProviderSetupPanel, {
-            React,
-            Box,
-            Text,
+        }), views.ProviderSetupPanel({
             frame,
             setup,
         }));
     }
     const sessionHeaderVisible = shouldRenderSessionHeader(status, transcript.entries.length);
-    const layout = (0, ui_components_1.createTerminalLayout)(terminalSize.columns, terminalSize.rows, {
+    const layout = (0, terminal_layout_1.createTerminalLayout)(terminalSize.columns, terminalSize.rows, {
         approval: approval
             ? { ...approval, showDetails: showApprovalDetails }
             : false,
@@ -294,7 +290,7 @@ function KagentInkApp({ React, Ink, runtimeSessionFactory = runtime_client_1.cre
     });
     if (layout.tooNarrow) {
         terminalCursor?.update(null);
-        return React.createElement(ui_components_1.NarrowTerminal, { React, Box, Text });
+        return views.NarrowTerminal({});
     }
     const visibleTranscript = (0, transcript_1.selectTranscriptViewport)(transcript.entries, {
         columns: layout.columns,
@@ -303,7 +299,7 @@ function KagentInkApp({ React, Ink, runtimeSessionFactory = runtime_client_1.cre
     }, transcriptOffset);
     const promptDisabled = status === "cancelling" || status === "approval";
     const promptVisible = shouldRenderInteractivePrompt(status, editor.value);
-    const promptCursorControl = (0, ui_components_1.createPromptTerminalCursorControl)({
+    const promptCursorControl = (0, terminal_layout_1.createPromptTerminalCursorControl)({
         input: editor.value,
         cursor: editor.cursor,
         columns: layout.promptColumns,
@@ -312,24 +308,16 @@ function KagentInkApp({ React, Ink, runtimeSessionFactory = runtime_client_1.cre
     });
     terminalCursor?.update(promptVisible && !promptDisabled ? promptCursorControl : null);
     return React.createElement(Box, { flexDirection: "column", paddingX: layout.horizontalPadding }, sessionHeaderVisible
-        ? React.createElement(ui_components_1.Header, {
-            React,
-            Box,
-            Text,
+        ? views.Header({
             compact: layout.compact,
             provider,
             setup: false,
             workspace: process.cwd(),
         })
-        : null, React.createElement(ui_components_1.TranscriptPosition, {
-        React,
-        Text,
+        : null, views.TranscriptPosition({
         newerCount: transcriptOffset,
-    }), React.createElement(ui_components_1.MessageList, { React, Box, Text, messages: visibleTranscript }), activity
-        ? React.createElement(ui_components_1.RuntimeActivityWorkspace, {
-            React,
-            Box,
-            Text,
+    }), views.MessageList({ messages: visibleTranscript }), activity
+        ? views.RuntimeActivityWorkspace({
             activity,
             compact: layout.compact,
             frame,
@@ -338,10 +326,7 @@ function KagentInkApp({ React, Ink, runtimeSessionFactory = runtime_client_1.cre
             columns: layout.columns - layout.horizontalPadding * 2,
         })
         : null, approval
-        ? React.createElement(ui_components_1.ApprovalPanel, {
-            React,
-            Box,
-            Text,
+        ? views.ApprovalPanel({
             approval,
             choice: approvalChoice,
             compact: layout.compact,
@@ -349,28 +334,20 @@ function KagentInkApp({ React, Ink, runtimeSessionFactory = runtime_client_1.cre
         })
         : null, activity
         ? null
-        : React.createElement(ui_components_1.StatusLine, {
-            React,
-            Text,
+        : views.StatusLine({
             elapsedSeconds: activitySeconds,
             frame,
             status,
             statusText,
         }), commandMenu && status === "idle"
-        ? React.createElement(ui_components_1.CommandPalette, {
-            React,
-            Box,
-            Text,
+        ? views.CommandPalette({
             compact: layout.compact,
             limit: layout.commandLimit,
             menu: commandMenu,
         })
         : null, !promptVisible
         ? null
-        : React.createElement(React.Fragment, null, React.createElement(ui_components_1.PromptLine, {
-            React,
-            Box,
-            Text,
+        : React.createElement(React.Fragment, null, views.PromptLine({
             cursor: editor.cursor,
             input: editor.value,
             disabled: promptDisabled,

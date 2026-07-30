@@ -2,7 +2,7 @@ import {
   KagentInkApp,
   type TerminalCursorController,
 } from "./App";
-import type { PromptTerminalCursorControl } from "./ui-components";
+import type { PromptTerminalCursorControl } from "./terminal-layout";
 
 type DynamicImport = (specifier: string) => Promise<unknown>;
 

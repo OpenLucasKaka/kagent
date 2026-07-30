@@ -29,22 +29,12 @@ import {
   moveTranscriptViewport,
   selectTranscriptViewport,
 } from "./transcript";
+import { createInkViews, TERMINAL_SPINNER_FRAMES } from "./ink-views";
 import {
-  ApprovalPanel,
-  CommandPalette,
-  Header,
-  MessageList,
-  NarrowTerminal,
-  PromptLine,
-  ProviderSetupPanel,
-  RuntimeActivityWorkspace,
-  StatusLine,
-  TERMINAL_SPINNER_FRAMES,
-  TranscriptPosition,
   createPromptTerminalCursorControl,
   createTerminalLayout,
   type PromptTerminalCursorControl,
-} from "./ui-components";
+} from "./terminal-layout";
 
 type InkApi = {
   Box: ReactNamespace.ElementType;
@@ -91,6 +81,7 @@ export function KagentInkApp({
   terminalCursor,
 }: AppProps): ReactNamespace.ReactElement {
   const { Box, Text } = Ink;
+  const views = createInkViews({ React, Box, Text });
   const app = Ink.useApp();
   const { internal_eventEmitter: inputEvents, setRawMode } = Ink.useStdin();
   const [runtime] = React.useState<RuntimeSessionClient>(() => runtimeSessionFactory());
@@ -379,24 +370,18 @@ export function KagentInkApp({
       activity: null,
     });
     if (layout.tooNarrow) {
-      return React.createElement(NarrowTerminal, { React, Box, Text });
+      return views.NarrowTerminal({});
     }
     return React.createElement(
       Box,
       { flexDirection: "column", paddingX: layout.horizontalPadding },
-      React.createElement(Header, {
-        React,
-        Box,
-        Text,
+      views.Header({
         compact: layout.compact,
         provider: null,
         setup: true,
         workspace: process.cwd(),
       }),
-      React.createElement(ProviderSetupPanel, {
-        React,
-        Box,
-        Text,
+      views.ProviderSetupPanel({
         frame,
         setup,
       }),
@@ -419,7 +404,7 @@ export function KagentInkApp({
   });
   if (layout.tooNarrow) {
     terminalCursor?.update(null);
-    return React.createElement(NarrowTerminal, { React, Box, Text });
+    return views.NarrowTerminal({});
   }
   const visibleTranscript = selectTranscriptViewport(
     transcript.entries,
@@ -447,27 +432,19 @@ export function KagentInkApp({
     Box,
     { flexDirection: "column", paddingX: layout.horizontalPadding },
     sessionHeaderVisible
-      ? React.createElement(Header, {
-          React,
-          Box,
-          Text,
+      ? views.Header({
           compact: layout.compact,
           provider,
           setup: false,
           workspace: process.cwd(),
         })
       : null,
-    React.createElement(TranscriptPosition, {
-      React,
-      Text,
+    views.TranscriptPosition({
       newerCount: transcriptOffset,
     }),
-    React.createElement(MessageList, { React, Box, Text, messages: visibleTranscript }),
+    views.MessageList({ messages: visibleTranscript }),
     activity
-      ? React.createElement(RuntimeActivityWorkspace, {
-          React,
-          Box,
-          Text,
+      ? views.RuntimeActivityWorkspace({
           activity,
           compact: layout.compact,
           frame,
@@ -477,10 +454,7 @@ export function KagentInkApp({
         })
       : null,
     approval
-      ? React.createElement(ApprovalPanel, {
-          React,
-          Box,
-          Text,
+      ? views.ApprovalPanel({
           approval,
           choice: approvalChoice,
           compact: layout.compact,
@@ -489,19 +463,14 @@ export function KagentInkApp({
       : null,
     activity
       ? null
-      : React.createElement(StatusLine, {
-          React,
-          Text,
+      : views.StatusLine({
           elapsedSeconds: activitySeconds,
           frame,
           status,
           statusText,
         }),
     commandMenu && status === "idle"
-      ? React.createElement(CommandPalette, {
-          React,
-          Box,
-          Text,
+      ? views.CommandPalette({
           compact: layout.compact,
           limit: layout.commandLimit,
           menu: commandMenu,
@@ -512,10 +481,7 @@ export function KagentInkApp({
       : React.createElement(
           React.Fragment,
           null,
-          React.createElement(PromptLine, {
-            React,
-            Box,
-            Text,
+          views.PromptLine({
             cursor: editor.cursor,
             input: editor.value,
             disabled: promptDisabled,

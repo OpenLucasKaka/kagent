@@ -90,7 +90,7 @@ def test_npm_source_state_does_not_depend_on_views_or_duplicate_grapheme_logic()
     app_state = Path("npm/src/app-state.ts").read_text(encoding="utf-8")
     provider_setup = Path("npm/src/provider-setup.ts").read_text(encoding="utf-8")
 
-    assert 'from "./ui-components"' not in app_state
+    assert 'from "./ink-views"' not in app_state
     assert 'from "./terminal-text"' in provider_setup
     assert "new Intl.Segmenter" not in provider_setup
 
@@ -164,7 +164,7 @@ const {
   createPromptViewport,
   createTerminalLayout,
   estimateRuntimeActivityRows,
-} = require("./npm/lib/ui-components");
+} = require("./npm/lib/terminal-layout");
 const {estimateTextRows} = require("./npm/lib/terminal-width");
 
 assert.deepEqual(createTerminalLayout(40, 24, {approval: true, commandMenu: true}), {
@@ -311,7 +311,7 @@ assert.ok(estimateTextRows(oneRowNewlineViewport.rendered, 20) <= 1);
     assert completed.returncode == 0, completed.stderr
 
 
-def test_npm_ui_components_render_with_real_ink_at_narrow_and_wide_widths():
+def test_npm_ink_views_render_with_real_ink_at_narrow_and_wide_widths():
     node = shutil.which("node")
     if node is None:
         return
@@ -320,10 +320,12 @@ def test_npm_ui_components_render_with_real_ink_at_narrow_and_wide_widths():
 const assert = require("node:assert/strict");
 const React = require("react");
 const {PassThrough} = require("node:stream");
-const ui = require("./npm/lib/ui-components");
+const {createInkViews} = require("./npm/lib/ink-views");
+const terminal = require("./npm/lib/terminal-layout");
 
 async function renderAt(columns) {
   const Ink = await import("ink");
+  const ui = createInkViews({React, Box: Ink.Box, Text: Ink.Text});
   const output = [];
   const stdout = new PassThrough();
   stdout.columns = columns;
@@ -342,7 +344,7 @@ async function renderAt(columns) {
     expanded: false,
     timeline: [],
   };
-  const layout = ui.createTerminalLayout(columns, 24, {
+  const layout = terminal.createTerminalLayout(columns, 24, {
     approval: true,
     commandMenu: true,
     activity,
@@ -518,7 +520,7 @@ main().catch((error) => {
 
 def test_npm_ink_runtime_keeps_one_session_and_hides_internal_tool_names():
     app = Path("npm/src/App.tsx").read_text(encoding="utf-8")
-    ui = Path("npm/src/ui-components.tsx").read_text(encoding="utf-8")
+    ui = Path("npm/src/ink-views.tsx").read_text(encoding="utf-8")
     client = Path("npm/src/runtime-client.ts").read_text(encoding="utf-8")
 
     assert "createRuntimeSessionClient" in app
