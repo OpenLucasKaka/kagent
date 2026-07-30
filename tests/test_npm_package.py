@@ -735,21 +735,23 @@ def test_npm_ink_app_uses_raw_terminal_input_and_cooperative_ctrl_c():
         return
 
     app = Path("npm/src/App.tsx").read_text(encoding="utf-8")
+    interaction = Path("npm/src/interaction.ts").read_text(encoding="utf-8")
     runner = Path("npm/src/ink-runner.tsx").read_text(encoding="utf-8")
 
     assert "Ink.useStdin()" in app
     assert "createTerminalInputBridge" in app
     assert "Ink.useInput" not in app
-    assert 'key.name === "backspace"' in app
-    assert 'key.name === "delete"' in app
-    assert 'key.name === "home"' in app
-    assert 'key.name === "end"' in app
-    assert 'key.name === "pageup"' in app
-    assert 'key.name === "pagedown"' in app
-    assert 'key.shift || key.meta || key.sequence === "\\n"' in app
+    assert "reduceInteraction" in app
+    assert 'keyName === "backspace"' in interaction
+    assert 'keyName === "delete"' in interaction
+    assert 'keyName === "home"' in interaction
+    assert 'keyName === "end"' in interaction
+    assert 'keyName === "pageup"' in interaction
+    assert 'keyName === "pagedown"' in interaction
+    assert 'key.shift || key.meta || key.sequence === "\\n"' in interaction
     assert "runtime.steer" in app
-    assert 'status === "thinking" && key.name === "escape"' in app
-    assert 'key.ctrl && key.name === "o"' in app
+    assert 'state.status === "thinking" && keyName === "escape"' in interaction
+    assert 'key.ctrl && keyName === "o"' in interaction
     assert "[React, transcript.nextId]" in app
     assert "showError(errorMessage(error));\n      showError(errorMessage(error));" not in app
     assert "exitOnCtrlC: false" in runner
@@ -1446,11 +1448,6 @@ assert.equal(state.status, "idle");
 assert.equal(state.setup.stage, "provider");
 assert.equal(state.commandCatalog[0].command, "/status");
 
-state = appRuntimeReducer(state, {
-  type: "setup_action",
-  action: {type: "next"},
-});
-assert.equal(state.setup.stage, "base_url");
 state = appRuntimeReducer(state, {
   type: "runtime_event",
   channel: "provider",

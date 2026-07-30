@@ -32,11 +32,6 @@ function appRuntimeReducer(state, action) {
                 : activityFor(null, "Preparing your request"),
         };
     }
-    if (action.type === "setup_action") {
-        return state.setup
-            ? { ...state, setup: (0, provider_setup_1.providerSetupReducer)(state.setup, action.action) }
-            : state;
-    }
     if (action.type === "approval_response") {
         return {
             ...state,

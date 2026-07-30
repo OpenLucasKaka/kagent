@@ -1,13 +1,13 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.isSessionCommandInput = void 0;
 exports.shouldRenderInteractivePrompt = shouldRenderInteractivePrompt;
 exports.shouldRenderSessionHeader = shouldRenderSessionHeader;
 exports.KagentInkApp = KagentInkApp;
-exports.isSessionCommandInput = isSessionCommandInput;
-const approval_choice_1 = require("./approval-choice");
 const app_state_1 = require("./app-state");
 const commands_1 = require("./commands");
 const editor_1 = require("./editor");
+const interaction_1 = require("./interaction");
 const runtime_client_1 = require("./runtime-client");
 const provider_setup_1 = require("./provider-setup");
 const terminal_input_1 = require("./terminal-input");
@@ -38,6 +38,32 @@ function KagentInkApp({ React, Ink, runtimeSessionFactory = runtime_client_1.cre
     const terminalInputHandler = React.useRef(() => undefined);
     const activityStartedAt = React.useRef(Date.now());
     const submitInFlight = React.useRef(false);
+    const interactionState = React.useRef({
+        status,
+        editor,
+        submitPending: false,
+        selectedCommand,
+        commandMenu,
+        hasActivity: activity !== null,
+        approvalActionId: approval?.action_id ?? null,
+        approvalChoice,
+        showApprovalDetails,
+        setup,
+        promptColumns: 80,
+    });
+    interactionState.current = {
+        status,
+        editor,
+        submitPending: submitInFlight.current,
+        selectedCommand,
+        commandMenu,
+        hasActivity: activity !== null,
+        approvalActionId: approval?.action_id ?? null,
+        approvalChoice,
+        showApprovalDetails,
+        setup,
+        promptColumns: interactionState.current.promptColumns,
+    };
     terminalInputHandler.current = handleTerminalInput;
     function dispatchRuntime(action) {
         setRuntimeState((current) => (0, app_state_1.appRuntimeReducer)(current, action));
@@ -120,164 +146,6 @@ function KagentInkApp({ React, Ink, runtimeSessionFactory = runtime_client_1.cre
         return () => clearInterval(timer);
     }, [React, setup?.stage, status]);
     function handleTerminalInput(value, key) {
-        if (key.ctrl && key.name === "c") {
-            if (setup) {
-                if (setup.stage === "saving") {
-                    runtime.cancel();
-                    dispatchRuntime({ type: "setup_action", action: { type: "back" } });
-                    return;
-                }
-                exitApp();
-                return;
-            }
-            if (status === "thinking" || status === "cancelling") {
-                runtime.cancel();
-                dispatchRuntime({ type: "cancel_requested", label: "Stopping" });
-                return;
-            }
-            if (status === "approval" && approval) {
-                dispatchRuntime({ type: "approval_response", approved: false });
-                try {
-                    runtime.respondToApproval(approval.action_id, false);
-                }
-                catch (error) {
-                    showError(errorMessage(error));
-                }
-                return;
-            }
-            exitApp();
-            return;
-        }
-        if (setup) {
-            handleSetupInput(value, key);
-            return;
-        }
-        if (key.ctrl && key.name === "o") {
-            if (activity) {
-                dispatchRuntime({ type: "activity_toggle" });
-            }
-            else {
-                dispatchRuntime({
-                    type: "transcript_action",
-                    action: { type: "toggle_latest_result" },
-                });
-            }
-            return;
-        }
-        if (key.name === "pageup" || key.name === "pagedown") {
-            const pagingLayout = (0, ui_components_1.createTerminalLayout)(terminalSize.columns, terminalSize.rows, {
-                approval: approval !== null,
-                commandMenu: status === "idle" && commandMenu ? commandMenu : false,
-                introVisible: transcript.entries.length === 0,
-                activity,
-                prompt: editor.value,
-                promptCursor: editor.cursor,
-            });
-            setTranscriptOffset((current) => (0, transcript_1.moveTranscriptViewport)(transcript.entries, {
-                columns: pagingLayout.columns,
-                rows: pagingLayout.rows,
-                reservedRows: pagingLayout.reservedRows + (current > 0 ? 1 : 0),
-            }, current, key.name === "pageup" ? "older" : "newer"));
-            return;
-        }
-        if (status === "approval") {
-            handleApprovalInput(value, key);
-            return;
-        }
-        if (status === "cancelling") {
-            return;
-        }
-        if (status === "thinking" && key.name === "escape") {
-            runtime.cancel();
-            dispatchRuntime({ type: "cancel_requested", label: "Stopping" });
-            return;
-        }
-        if (key.name === "return" || key.name === "enter") {
-            if (key.shift || key.meta || key.sequence === "\n") {
-                setEditor((current) => (0, editor_1.insertInput)(current, "\n"));
-                return;
-            }
-            if (status === "thinking") {
-                submitSteering();
-            }
-            else if (commandMenu) {
-                const completion = (0, commands_1.commandCompletion)(commandMenu);
-                if (completion.endsWith(" ")) {
-                    setEditor((current) => ({
-                        ...current,
-                        value: completion,
-                        cursor: (0, editor_1.splitGraphemes)(completion).length,
-                        historyIndex: null,
-                        draft: "",
-                    }));
-                    setSelectedCommand(null);
-                }
-                else {
-                    submit(completion);
-                }
-            }
-            else {
-                submit();
-            }
-            return;
-        }
-        if (key.name === "tab" && commandMenu) {
-            const completion = (0, commands_1.commandCompletion)(commandMenu);
-            setEditor((current) => ({
-                ...current,
-                value: completion,
-                cursor: (0, editor_1.splitGraphemes)(completion).length,
-                historyIndex: null,
-                draft: "",
-            }));
-            setSelectedCommand(null);
-            return;
-        }
-        if (key.name === "backspace") {
-            setEditor(editor_1.deleteBeforeCursor);
-            return;
-        }
-        if (key.name === "delete") {
-            setEditor(editor_1.deleteAtCursor);
-            return;
-        }
-        if (key.name === "left") {
-            setEditor((current) => (0, editor_1.moveCursor)(current, -1));
-            return;
-        }
-        if (key.name === "right") {
-            setEditor((current) => (0, editor_1.moveCursor)(current, 1));
-            return;
-        }
-        if (key.name === "home" || (key.ctrl && key.name === "a")) {
-            setEditor(editor_1.moveCursorToStart);
-            return;
-        }
-        if (key.name === "end" || (key.ctrl && key.name === "e")) {
-            setEditor(editor_1.moveCursorToEnd);
-            return;
-        }
-        if (key.name === "up") {
-            if (commandMenu) {
-                setSelectedCommand((0, commands_1.moveCommandSelection)(commandMenu, -1).selectedCommand);
-                return;
-            }
-            moveEditorVerticalOrHistory(-1);
-            return;
-        }
-        if (key.name === "down") {
-            if (commandMenu) {
-                setSelectedCommand((0, commands_1.moveCommandSelection)(commandMenu, 1).selectedCommand);
-                return;
-            }
-            moveEditorVerticalOrHistory(1);
-            return;
-        }
-        if (value && !key.ctrl && !key.meta) {
-            setEditor((current) => (0, editor_1.insertInput)(current, value));
-        }
-    }
-    function moveEditorVerticalOrHistory(direction) {
         const promptLayout = (0, ui_components_1.createTerminalLayout)(terminalSize.columns, terminalSize.rows, {
             approval: approval !== null,
             commandMenu: false,
@@ -286,164 +154,100 @@ function KagentInkApp({ React, Ink, runtimeSessionFactory = runtime_client_1.cre
             prompt: editor.value,
             promptCursor: editor.cursor,
         });
-        if ((0, editor_1.editorVisualLineCount)(editor.value, promptLayout.promptColumns) > 1) {
-            setEditor((current) => (0, editor_1.moveCursorVertical)(current, direction, promptLayout.promptColumns));
+        const result = (0, interaction_1.reduceInteraction)({
+            ...interactionState.current,
+            promptColumns: promptLayout.promptColumns,
+        }, { type: "input", value, key });
+        interactionState.current = result.state;
+        submitInFlight.current = result.state.submitPending;
+        setEditor(result.state.editor);
+        setSelectedCommand(result.state.selectedCommand);
+        setApprovalChoice(result.state.approvalChoice);
+        setShowApprovalDetails(result.state.showApprovalDetails);
+        if (result.state.setup !== setup) {
+            setRuntimeState((current) => ({ ...current, setup: result.state.setup }));
+        }
+        result.effects.forEach(applyInteractionEffect);
+    }
+    function applyInteractionEffect(effect) {
+        if (effect.type === "exit") {
+            exitApp();
             return;
         }
-        setEditor((current) => (0, editor_1.navigateHistory)(current, direction));
+        if (effect.type === "cancel") {
+            runtime.cancel();
+            if (effect.label) {
+                dispatchRuntime({ type: "cancel_requested", label: effect.label });
+            }
+            return;
+        }
+        if (effect.type === "approval") {
+            dispatchRuntime({ type: "approval_response", approved: effect.approved });
+            try {
+                runtime.respondToApproval(effect.actionId, effect.approved);
+            }
+            catch (error) {
+                showError(errorMessage(error));
+            }
+            return;
+        }
+        if (effect.type === "toggle_activity") {
+            dispatchRuntime({ type: "activity_toggle" });
+            return;
+        }
+        if (effect.type === "toggle_latest_result") {
+            dispatchRuntime({
+                type: "transcript_action",
+                action: { type: "toggle_latest_result" },
+            });
+            return;
+        }
+        if (effect.type === "page") {
+            pageTranscript(effect.direction);
+            return;
+        }
+        if (effect.type === "steer") {
+            try {
+                runtime.steer(effect.instruction);
+            }
+            catch (error) {
+                showError(errorMessage(error));
+            }
+            return;
+        }
+        const command = effect.type === "command";
+        const goal = command ? effect.command : effect.goal;
+        dispatchRuntime({ type: "submit", text: goal, command });
+        if (command) {
+            runtime.command(goal, handleCommandEvent);
+        }
+        else {
+            runtime.run(goal, handleRuntimeEvent);
+        }
+    }
+    function pageTranscript(direction) {
+        const pagingLayout = (0, ui_components_1.createTerminalLayout)(terminalSize.columns, terminalSize.rows, {
+            approval: approval !== null,
+            commandMenu: status === "idle" && commandMenu ? commandMenu : false,
+            introVisible: transcript.entries.length === 0,
+            activity,
+            prompt: editor.value,
+            promptCursor: editor.cursor,
+        });
+        setTranscriptOffset((current) => (0, transcript_1.moveTranscriptViewport)(transcript.entries, {
+            columns: pagingLayout.columns,
+            rows: pagingLayout.rows,
+            reservedRows: pagingLayout.reservedRows + (current > 0 ? 1 : 0),
+        }, current, direction));
     }
     function handleLifecycleEvent(event) {
         dispatchRuntime({ type: "runtime_event", channel: "lifecycle", event });
     }
-    function handleSetupInput(value, key) {
-        if (!setup || setup.stage === "saving") {
-            return;
-        }
-        if (key.name === "escape") {
-            if (setup.stage === "provider") {
-                exitApp();
-            }
-            else {
-                dispatchRuntime({ type: "setup_action", action: { type: "back" } });
-            }
-            return;
-        }
-        if (setup.stage === "provider") {
-            if (key.name === "up") {
-                dispatchRuntime({
-                    type: "setup_action",
-                    action: { type: "select", offset: -1 },
-                });
-            }
-            else if (key.name === "down") {
-                dispatchRuntime({
-                    type: "setup_action",
-                    action: { type: "select", offset: 1 },
-                });
-            }
-            else if (key.name === "return" || key.name === "enter") {
-                dispatchRuntime({ type: "setup_action", action: { type: "next" } });
-            }
-            return;
-        }
-        if (key.name === "return" || key.name === "enter") {
-            dispatchRuntime({ type: "setup_action", action: { type: "next" } });
-            return;
-        }
-        if (key.name === "backspace") {
-            updateSetupEditor(editor_1.deleteBeforeCursor);
-            return;
-        }
-        if (key.name === "delete") {
-            updateSetupEditor(editor_1.deleteAtCursor);
-            return;
-        }
-        if (key.name === "left") {
-            updateSetupEditor((current) => (0, editor_1.moveCursor)(current, -1));
-            return;
-        }
-        if (key.name === "right") {
-            updateSetupEditor((current) => (0, editor_1.moveCursor)(current, 1));
-            return;
-        }
-        if (key.name === "home" || (key.ctrl && key.name === "a")) {
-            updateSetupEditor(editor_1.moveCursorToStart);
-            return;
-        }
-        if (key.name === "end" || (key.ctrl && key.name === "e")) {
-            updateSetupEditor(editor_1.moveCursorToEnd);
-            return;
-        }
-        if (value && !key.ctrl && !key.meta) {
-            updateSetupEditor((current) => (0, editor_1.insertInput)(current, value.replace(/\n/g, " ")));
-        }
-    }
-    function updateSetupEditor(update) {
-        setRuntimeState((current) => {
-            if (!current.setup || !(0, provider_setup_1.isInputStage)(current.setup.stage)) {
-                return current;
-            }
-            return (0, app_state_1.appRuntimeReducer)(current, {
-                type: "setup_action",
-                action: { type: "edit", editor: update(current.setup.editor) },
-            });
-        });
-    }
     function handleProviderEvent(event) {
         dispatchRuntime({ type: "runtime_event", channel: "provider", event });
     }
-    function submit(value = "") {
-        if (submitInFlight.current) {
-            return;
-        }
-        const source = value
-            ? {
-                ...editor,
-                value,
-                cursor: (0, editor_1.splitGraphemes)(value).length,
-            }
-            : editor;
-        const submission = (0, editor_1.submitInput)(source);
-        if (!submission.value) {
-            return;
-        }
-        const goal = submission.value;
-        if (["exit", "quit", ":q"].includes(goal.toLowerCase())) {
-            exitApp();
-            return;
-        }
-        submitInFlight.current = true;
-        setEditor(submission.state);
-        setSelectedCommand(null);
-        const command = isSessionCommandInput(goal);
-        dispatchRuntime({ type: "submit", text: goal, command });
-        if (command) {
-            runtime.command(goal, handleCommandEvent);
-            return;
-        }
-        runtime.run(goal, handleRuntimeEvent);
-    }
-    function submitSteering() {
-        const submission = (0, editor_1.submitInput)(editor);
-        if (!submission.value) {
-            return;
-        }
-        setEditor(submission.state);
-        setSelectedCommand(null);
-        try {
-            runtime.steer(submission.value);
-        }
-        catch (error) {
-            showError(errorMessage(error));
-        }
-    }
     function handleCommandEvent(event) {
         dispatchRuntime({ type: "runtime_event", channel: "command", event });
-    }
-    function handleApprovalInput(value, key) {
-        if (!approval) {
-            return;
-        }
-        const intent = (0, approval_choice_1.resolveApprovalInput)(approvalChoice, value, key.name);
-        if (!intent) {
-            return;
-        }
-        if (intent.type === "toggle_details") {
-            setShowApprovalDetails((current) => !current);
-            return;
-        }
-        if (intent.type === "select") {
-            setApprovalChoice(intent.choice);
-            return;
-        }
-        setShowApprovalDetails(false);
-        dispatchRuntime({ type: "approval_response", approved: intent.approved });
-        try {
-            runtime.respondToApproval(approval.action_id, intent.approved);
-        }
-        catch (error) {
-            showError(errorMessage(error));
-        }
     }
     function handleRuntimeEvent(event) {
         dispatchRuntime({ type: "runtime_event", channel: "run", event });
@@ -584,6 +388,5 @@ function currentTerminalSize() {
 function errorMessage(error) {
     return error instanceof Error ? error.message : String(error);
 }
-function isSessionCommandInput(value) {
-    return !value.includes("\n") && value.trimStart().startsWith("/");
-}
+var interaction_2 = require("./interaction");
+Object.defineProperty(exports, "isSessionCommandInput", { enumerable: true, get: function () { return interaction_2.isSessionCommandInput; } });
