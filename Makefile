@@ -13,7 +13,7 @@ lint:
 wheel:
 	rm -rf /tmp/kagent-wheelhouse
 	PYTHONWARNINGS=ignore .venv/bin/python -m pip wheel --no-deps --no-build-isolation . -w /tmp/kagent-wheelhouse
-	ls /tmp/kagent-wheelhouse/kagent-0.1.10-*.whl >/dev/null
+	ls /tmp/kagent-wheelhouse/kagent-0.1.11-*.whl >/dev/null
 
 check:
 	scripts/run_checks.sh
