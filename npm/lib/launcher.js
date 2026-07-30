@@ -4,10 +4,12 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.launchKagent = launchKagent;
+/** Route one CLI invocation to update handling, Ink, or the Python entrypoint. */
 const node_child_process_1 = __importDefault(require("node:child_process"));
 const node_fs_1 = __importDefault(require("node:fs"));
 const node_path_1 = __importDefault(require("node:path"));
 const node_readline_1 = __importDefault(require("node:readline"));
+const python_runner_1 = require("./python-runner");
 const update_manager_1 = require("./update-manager");
 async function launchKagent(args, overrides = {}) {
     const deps = { ...createDefaultDependencies(), ...overrides };
@@ -21,29 +23,25 @@ async function launchKagent(args, overrides = {}) {
         return;
     }
     if (shouldRunAutomaticCheck(args, deps.env, deps.stdin)) {
-        const restarted = await runAutomaticPreflight(args, currentVersion, deps);
+        const restarted = await runAutomaticPreflight(currentVersion, deps);
         if (restarted) {
             return;
         }
     }
-    const pythonArgs = classicArgs(args);
-    if (shouldRunInk(args, deps.env, deps.stdin)) {
-        await deps.runInk(args, {
-            fallback: () => { void deps.runPython(pythonArgs); },
-        });
+    if (shouldRunInk(args, deps.stdin)) {
+        await deps.runInk(args);
         return;
     }
-    await deps.runPython(pythonArgs);
+    await deps.runPython(args);
 }
 function createDefaultDependencies() {
     const root = packageRoot();
-    const runner = require("./python-runner");
     const ink = require("./ink-runner");
     const env = process.env;
     const managerDeps = {
-        readState: async () => runner._internals.readUpdateState(env),
+        readState: async () => (0, python_runner_1.readUpdateState)(env),
         writeState: async (state) => {
-            runner._internals.writeUpdateState(state, env);
+            (0, python_runner_1.writeUpdateState)(state, env);
         },
         runInstall: async (argv) => {
             runChecked("npm", argv, root, env);
@@ -67,13 +65,13 @@ function createDefaultDependencies() {
             deps: managerDeps,
         }),
         promptUpdate: (info) => promptUpdate(info, process.stdin, process.stderr),
-        runInk: (launchArgs, options) => ink.runKagentInk(launchArgs, options),
-        runPython: (launchArgs) => runner.runPythonEntrypoint("kagent", launchArgs),
+        runInk: (launchArgs) => ink.runKagentInk(launchArgs),
+        runPython: (launchArgs) => (0, python_runner_1.runPythonEntrypoint)("kagent", launchArgs),
         restart: (launchArgs) => restartEntrypoint(launchArgs, env),
         exit: (code) => { process.exitCode = code; },
     };
 }
-async function runAutomaticPreflight(args, currentVersion, deps) {
+async function runAutomaticPreflight(currentVersion, deps) {
     let info;
     try {
         info = await deps.checkForUpdate({ currentVersion, force: false, env: deps.env });
@@ -102,7 +100,7 @@ async function runAutomaticPreflight(args, currentVersion, deps) {
         deps.stderr.write(`kagent: update failed: ${errorMessage(error)}; continuing with ${currentVersion}\n`);
         return false;
     }
-    deps.restart(args);
+    deps.restart([]);
     return true;
 }
 async function runExplicitCheck(currentVersion, deps) {
@@ -143,12 +141,12 @@ async function runExplicitUpgrade(currentVersion, deps) {
     }
 }
 function shouldRunAutomaticCheck(args, env, stdin) {
-    return Boolean(stdin.isTTY) &&
-        !envFlagEnabled(env.KAGENT_NO_SELF_UPDATE) &&
-        (args.length === 0 || (args.length === 1 && args[0] === "--classic"));
+    return args.length === 0 &&
+        Boolean(stdin.isTTY) &&
+        !envFlagEnabled(env.KAGENT_NO_SELF_UPDATE);
 }
-function shouldRunInk(args, env, stdin) {
-    return args.length === 0 && !env.KAGENT_CLASSIC_UI && Boolean(stdin.isTTY);
+function shouldRunInk(args, stdin) {
+    return args.length === 0 && Boolean(stdin.isTTY);
 }
 function envFlagEnabled(value) {
     if (!value) {
@@ -161,9 +159,6 @@ function isUpdateCheckCommand(args) {
 }
 function isUpgradeCommand(args) {
     return args.length === 1 && args[0] === "upgrade";
-}
-function classicArgs(args) {
-    return args.filter((arg) => arg !== "--classic");
 }
 function packageRoot() {
     return node_path_1.default.resolve(__dirname, "..", "..");

@@ -16,15 +16,15 @@ from kagent.runtime import (
 )
 from kagent.runtime import tools as runtime_tools
 from kagent.runtime.approval import build_resumable_plan
+from kagent.runtime.plan import (
+    MAX_ACTION_REASON_CHARS,
+    MAX_PLAN_ACTIONS,
+    MAX_PLAN_FINAL_ANSWER_CHARS,
+)
 from kagent.runtime.policy import RuntimePolicy
 from kagent.runtime.tools import (
     RuntimeToolSpec,
     default_runtime_tools,
-)
-from kagent.runtime.types import (
-    MAX_ACTION_REASON_CHARS,
-    MAX_PLAN_ACTIONS,
-    MAX_PLAN_FINAL_ANSWER_CHARS,
 )
 
 
@@ -62,7 +62,7 @@ def test_runtime_graph_runs_codex_style_runtime_through_langgraph():
     assert final_state["result"]["observations"][0]["output"] == {"text": "hello"}
 
 
-def test_runtime_checkpointer_persists_only_durable_graph_state():
+def test_runtime_checkpointer_persists_only_durable_graph_state(tmp_path):
     checkpointer = InMemorySaver()
     provider = FakeLLMProvider('{"actions":[],"final_answer":"done"}')
 
@@ -70,7 +70,7 @@ def test_runtime_checkpointer_persists_only_durable_graph_state():
         "persist safe state sk-checkpoint-secret",
         provider=provider,
         run_id="durable-state-run",
-        embedding_api_key="checkpoint-secret",
+        runtime_workspace_dir=str(tmp_path / "checkpoint-secret"),
         checkpointer=checkpointer,
     )
 
@@ -267,9 +267,7 @@ def test_planner_checkpoint_keeps_sensitive_input_out_of_state_without_corruptio
 
     assert resumed["result"]["status"] == "done"
     assert executed_values == ["checkpoint-secret"]
-    assert context.get("planner_plan_cache") == {}
-    assert context.get("prepared_action_cache") == {}
-    assert context.get("executing_action_cache") == {}
+    assert context["checkpoint_handoff"].is_empty
 
     fresh_checkpointer = InMemorySaver()
     fresh_graph = build_runtime_graph(
@@ -307,7 +305,7 @@ def test_planner_checkpoint_keeps_sensitive_input_out_of_state_without_corruptio
         "planner_checkpoint_sensitive_input"
     )
     assert executed_values == ["checkpoint-secret"]
-    assert context.get("planner_plan_cache") == {}
+    assert context["checkpoint_handoff"].is_empty
 
 
 def test_planner_checkpoint_refuses_sensitive_resume_without_original_plan_cache():
@@ -543,9 +541,7 @@ def test_single_action_cancelled_after_execution_marker_does_not_run_tool():
     assert resumed["result"]["status"] == "cancelled"
     assert resumed["result"]["error_code"] == "run_cancelled"
     assert executions == []
-    assert context.get("planner_plan_cache") == {}
-    assert context.get("prepared_action_cache") == {}
-    assert context.get("executing_action_cache") == {}
+    assert context["checkpoint_handoff"].is_empty
 
 
 def test_single_action_pending_steering_after_planner_replans_before_tool():
@@ -647,9 +643,7 @@ def test_single_action_steered_after_execution_marker_does_not_run_tool():
     assert resumed["result"]["status"] == "done"
     assert resumed["result"]["answer"] == "updated answer"
     assert executions == []
-    assert context.get("planner_plan_cache") == {}
-    assert context.get("prepared_action_cache") == {}
-    assert context.get("executing_action_cache") == {}
+    assert context["checkpoint_handoff"].is_empty
 
 
 def test_single_action_steering_during_tool_preserves_observation_for_replan():
@@ -2272,10 +2266,12 @@ def test_runtime_agent_normalizes_model_deployment_answer():
     result = run_runtime_agent("你部署在哪", provider=provider)
 
     assert result["status"] == "done"
-    assert "你启动的终端或服务进程" in result["answer"]
+    assert "你启动的本地 CLI/runtime 进程" in result["answer"]
     assert "运行环境" in result["answer"]
     assert "provider" not in result["answer"].lower()
     assert "阿里云服务器" not in result["answer"]
+    assert "CLI or service process" not in provider.calls[0]["system"]
+    assert "终端或服务进程" not in result["answer"]
     assert result["final_answer_guardrail"] == {
         "applied": "true",
         "reason": "runtime_deployment_boundary",

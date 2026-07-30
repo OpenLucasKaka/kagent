@@ -1,67 +1,69 @@
 from pathlib import Path
 
+from kagent.runtime.policy import RuntimePolicy
 
-def test_security_policy_documents_reporting_and_runtime_controls():
+
+def test_security_policy_documents_local_cli_controls():
+    security = Path("SECURITY.md").read_text().lower()
+
+    for phrase in (
+        "supported versions",
+        "reporting a vulnerability",
+        "local workspace",
+        "approval",
+        "bounded shell",
+        "bounded network",
+        "secret redaction",
+        "owner-only",
+        "session state",
+        "trace files",
+        "path traversal",
+        "symlink",
+        "managed runtime integrity",
+        "sha256",
+    ):
+        assert phrase in security
+
+
+def test_security_policy_names_private_provider_and_state_boundaries():
     security = Path("SECURITY.md").read_text()
 
-    assert "Supported Versions" in security
-    assert "Reporting a Vulnerability" in security
-    assert "KAGENT_SERVICE_AUTH_TOKEN" in security
-    assert "at least 16 characters" in security
-    assert "auth_token_placeholder" in security
-    assert "auth_token_unsafe" in security
-    assert "replace-with-a-long-random-token" in security
-    assert "WWW-Authenticate" in security
-    assert "--require-auth" in security
-    assert "`--require-auth` rejects placeholder tokens" in security
-    assert "constant-time" in security
-    assert "non-ASCII `Authorization`" in security
-    assert "single-valued `Authorization`" in security
-    assert "KAGENT_SERVICE_RATE_LIMIT_PER_MINUTE" in security
-    assert "KAGENT_SERVICE_TRUST_FORWARDED_FOR" in security
-    assert "unsafe `X-Forwarded-For`" in security
-    assert "non-IP" in security
-    assert "canonical" in security
-    assert "KAGENT_SERVICE_MAX_CONCURRENT_RUNS" in security
-    assert "KAGENT_SERVICE_MAX_REQUEST_BYTES" in security
-    assert "Duplicate" in security
-    assert "Content-Length" in security
-    assert "Transfer-Encoding" in security
-    assert "invalid_transfer_encoding" in security
-    assert "Expect" in security
-    assert "expectation_failed" in security
-    assert "Content-Type" in security
-    assert "single-valued `application/json`" in security
-    assert "Idempotency-Key" in security
-    assert "single-valued" in security
-    assert "KAGENT_SERVICE_REQUEST_TIMEOUT_SECONDS" in security
-    assert "request_body_timeout" in security
-    assert "KAGENT_SERVICE_ALLOW_FULL_TRACE_RESPONSE" in security
-    assert "full_trace_response_must_be_disabled" in security
-    assert "KAGENT_SERVICE_PROTECT_DIAGNOSTICS" in security
-    assert "full_trace_disabled" in security
-    assert "X-Content-Type-Options" in security
-    assert "Cache-Control" in security
-    assert "no-store" in security
-    assert "Referrer-Policy" in security
-    assert "no-referrer" in security
-    assert "Content-Security-Policy" in security
-    assert "default-src 'none'" in security
-    assert "X-Frame-Options" in security
-    assert "DENY" in security
-    assert "Server" in security
-    assert "Python runtime" in security
-    assert "X-Request-ID" in security
-    assert "128" in security
-    assert "UMask=0077" in security
+    assert "~/.kagent/config/provider.json" in security
+    assert "~/.kagent/state/sessions/" in security
+    assert "KAGENT_HOME" in security
     assert "0700" in security
     assert "0600" in security
-    assert "trace" in security
-    assert "same `auth_subject`" in security
-    assert "subject-scoped runtime resume" in security
-    assert "resumed_by_auth_subject" in security
-    assert "operator/admin diagnostic token" in security
-    assert "idempotency_cache_persistence" in security
-    assert "KAGENT_SERVICE_RUNTIME_ALLOWED_TOOLS" in security
-    assert "KAGENT_SERVICE_RUNTIME_ALLOWED_TOOLS_BY_SUBJECT" in security
-    assert "path traversal" in security
+    assert "API keys" in security
+    assert "URL credentials" in security
+
+
+def test_security_policy_matches_the_default_tool_allowlist():
+    security = Path("SECURITY.md").read_text()
+    normalized = " ".join(security.split())
+    policy = RuntimePolicy()
+
+    assert {"apply_patch", "workspace_write"} <= policy.allowed_tools
+    assert {
+        "http_request",
+        "open_url",
+        "open_app",
+        "shell_command",
+        "workspace_restore",
+        "revert_patch",
+    }.isdisjoint(policy.allowed_tools)
+    assert "`apply_patch` and `workspace_write` are allowed" in normalized
+    assert "path, transaction, and size constraints" in normalized
+    assert "enter the approval flow when they are not in the active allowlist" in normalized
+    assert "Risky effects require approval by default" not in security
+
+
+def test_security_policy_distinguishes_state_symlinks_from_trace_replay():
+    security = Path("SECURITY.md").read_text()
+    normalized = " ".join(security.split()).lower()
+
+    assert "session-memory and pending-approval readers and writers" in normalized
+    assert "reject symlink files and symlink parents" in normalized
+    assert "trace persistence" in normalized
+    assert "`kagent-trace-replay` follows normal filesystem path resolution" in normalized
+    assert "trusted, owner-controlled path" in normalized
+    assert "Readers reject non-regular files, symlink targets" not in security

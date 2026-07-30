@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import os
+import sys
+
 
 class RuntimeProviderConfigError(ValueError):
     pass
@@ -24,4 +27,43 @@ def runtime_provider_config_message(missing: list[str]) -> str:
     )
 
 
-__all__ = ["RuntimeProviderConfigError", "runtime_provider_config_message"]
+def runtime_ui_color_enabled() -> bool:
+    return (
+        sys.stdout.isatty()
+        and "NO_COLOR" not in os.environ
+        and os.environ.get("TERM", "") != "dumb"
+    )
+
+
+def runtime_setup_message(*, config_path: str, color: bool = False) -> str:
+    return "\n".join(
+        [
+            _color("kagent setup", "bold", enabled=color),
+            "  Configure your provider once.",
+            _color(
+                "Choose a provider once, then kagent opens directly next time.",
+                "dim",
+                enabled=color,
+            ),
+            "",
+            f"Config  {config_path}",
+        ]
+    )
+
+
+def _color(text: str, style: str, *, enabled: bool) -> str:
+    if not enabled:
+        return text
+    codes = {"bold": "1", "dim": "2"}
+    code = codes.get(style)
+    if not code:
+        return text
+    return f"\033[{code}m{text}\033[0m"
+
+
+__all__ = [
+    "RuntimeProviderConfigError",
+    "runtime_provider_config_message",
+    "runtime_setup_message",
+    "runtime_ui_color_enabled",
+]

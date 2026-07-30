@@ -56,6 +56,31 @@ def kagent_cache_dir(env: Optional[Mapping[str, str]] = None) -> Path:
     return kagent_home(env) / "cache"
 
 
+def kagent_config_path(
+    relative_path: str | Path,
+    env: Optional[Mapping[str, str]] = None,
+) -> Path:
+    source = os.environ if env is None else env
+    migrate_legacy_kagent_state(source)
+    return _resolve_user_state_child(kagent_config_dir(source), relative_path)
+
+
+def kagent_state_path(
+    relative_path: str | Path,
+    env: Optional[Mapping[str, str]] = None,
+) -> Path:
+    source = os.environ if env is None else env
+    migrate_legacy_kagent_state(source)
+    return _resolve_user_state_child(kagent_state_dir(source), relative_path)
+
+
+def _resolve_user_state_child(root: Path, relative_path: str | Path) -> Path:
+    child = Path(relative_path)
+    if child.is_absolute() or str(child) in {"", "."} or ".." in child.parts:
+        raise ValueError("kagent child path must be strictly relative")
+    return root.joinpath(child)
+
+
 def _directory_open_flags() -> int:
     return (
         os.O_RDONLY
@@ -261,9 +286,7 @@ def _atomic_copy_file(source: Path, destination: Path) -> None:
     try:
         _ensure_directory_fd_matches_path(destination.parent, destination_parent_fd)
         if _destination_entry_exists(destination_parent_fd, destination.name, destination):
-            if _tighten_existing_destination(
-                destination_parent_fd, destination.name, destination
-            ):
+            if _tighten_existing_destination(destination_parent_fd, destination.name, destination):
                 return
         source_fd = _open_source_file(source)
         try:

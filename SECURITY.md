@@ -2,140 +2,111 @@
 
 ## Supported Versions
 
-The actively maintained version is `0.1.x`. Security fixes should target the
-current `main` branch and pass `scripts/run_checks.sh` before release.
+The actively maintained version is `0.1.x`. Security fixes target the current
+`main` branch and must pass `scripts/run_checks.sh` before release.
 
 ## Reporting a Vulnerability
 
 Report vulnerabilities privately to the project maintainer before opening a
-public issue. Include:
+public issue. Include the affected version or commit, reproduction steps,
+expected and observed behavior, and relevant logs with secrets removed. Do not
+include API keys, URL credentials, private session state, or full trace files in
+a public report.
 
-- affected version or commit,
-- reproduction steps,
-- expected and observed behavior,
-- relevant logs with secrets removed.
+## Local workspace and approval boundary
 
-Do not include API tokens, bearer tokens, production traces, or private request
-payloads in public reports.
+kagent operates on the local workspace where it was launched. File tools
+canonicalize and validate paths, reject path traversal, and refuse unsafe
+symlink files or parent directories. Reads and writes remain inside the active
+workspace boundary; reviewed patch operations record the affected paths and
+use transactional replacement where supported.
 
-## Runtime Controls
+Workspace mutations remain subject to path, transaction, and size constraints,
+but `apply_patch` and `workspace_write` are allowed by the default
+`RuntimePolicy` and do not inherently pause for approval. Tools outside the
+active allowlist, including `http_request`, `open_url`, `open_app`,
+`shell_command`, `workspace_restore`, and `revert_patch`, enter the approval
+flow when they are not in the active allowlist. The prompt describes the action
+and target without exposing raw internal tool input. Approval applies only to
+the named pending action. Rejection completes the request without executing it,
+and an interrupted approved action is not silently replayed when side-effect
+state is uncertain.
 
-The HTTP service includes these production controls:
+## Bounded shell and bounded network controls
 
-- `KAGENT_SERVICE_AUTH_TOKEN` protects `POST /runtime/run` and
-  `POST /runtime/run/stream` with bearer auth;
-  bearer token checks use constant-time comparison, and failed auth responses
-  include `WWW-Authenticate: Bearer`. Production doctor gates require the token
-  to be at least 16 characters and reject common placeholder values such as
-  `replace-with-a-long-random-token` with `auth_token_placeholder`. Malformed
-  or non-ASCII `Authorization` header values are rejected as unauthorized
-  instead of raising service errors, and raw HTTP requests must use a
-  single-valued `Authorization` header. Production doctor gates also reject bearer
-  tokens that cannot be represented as safe HTTP header values with
-  `auth_token_unsafe`.
-- `KAGENT_SERVICE_PROTECT_DIAGNOSTICS` reuses the bearer token for
-  diagnostic endpoints (`/config`, `/runtime/tools`, `/runtime/policy`,
-  `/metrics`, `/metrics.prom`, and `/openapi.json`) while keeping health,
-  readiness, and version probes public.
-- `kagent-doctor --require-auth` fails deployment self-checks
-  when bearer auth is disabled; use it in externally exposed environments.
-  `--require-auth` rejects placeholder tokens with `auth_token_placeholder`.
-- `kagent-doctor --production` fails deployment self-checks
-  unless bearer auth, diagnostic endpoint protection, trace persistence, rate
-  limiting, bounded concurrency, and disabled full trace HTTP responses are
-  configured. Placeholder bearer tokens fail with `auth_token_placeholder`.
-  Enabling full trace HTTP responses in production fails with
-  `full_trace_response_must_be_disabled`.
-- `KAGENT_SERVICE_RATE_LIMIT_PER_MINUTE` limits per-client `/runtime/run`
-  and `/runtime/run/stream` traffic.
-- `KAGENT_SERVICE_TRUST_FORWARDED_FOR` is disabled by default; enable
-  it only behind a trusted reverse proxy that overwrites `X-Forwarded-For`.
-  Empty, overlong, control-character, or non-IP unsafe `X-Forwarded-For`
-  values fall back to the socket remote address before rate limiting. Valid
-  forwarded client IPs are normalized to a canonical address string before
-  rate-limit keys are updated.
-- `KAGENT_SERVICE_MAX_CONCURRENT_RUNS` caps in-flight `/runtime/run`
-  and `/runtime/run/stream` executions to reduce resource exhaustion risk.
-- `KAGENT_SERVICE_MAX_REQUEST_BYTES` rejects oversized request bodies
-  before the agent runs.
-- Duplicate, malformed, or negative HTTP `Content-Length` headers are rejected
-  before the service reads request bodies.
-- Any HTTP `Transfer-Encoding` header is rejected with
-  `invalid_transfer_encoding`; the service accepts only bounded
-  `Content-Length` request bodies.
-- Any HTTP `Expect` header is rejected with `expectation_failed`; the service
-  does not support continue-style request body negotiation.
-- Duplicate HTTP `Content-Type` headers are rejected before request body parsing
-  or routing; `/runtime/run` and `/runtime/run/stream` require a
-  single-valued `application/json` `Content-Type` header.
-- `Idempotency-Key` must be single-valued so intermediaries and clients cannot
-  disagree about which retry key controls response reuse.
-- `KAGENT_SERVICE_AUTH_TOKENS` subject tokens can list or inspect only
-  persisted runtime traces with the same `auth_subject`; the primary service
-  bearer token remains the operator/admin diagnostic token for all traces.
-  Subject tokens also get subject-scoped runtime resume: they can resume only
-  pending runtime traces with the same `auth_subject`, while the primary token
-  can recover runs across subjects. Resumed traces preserve the original
-  `auth_subject` owner and record the approver in `resumed_by_auth_subject`.
-- `KAGENT_SERVICE_IDEMPOTENCY_CACHE_PATH` enables SQLite-backed retry
-  response reuse; readiness validates `idempotency_cache_persistence` and
-  returns only stable failure labels instead of local path details.
-- `KAGENT_SERVICE_RUNTIME_ALLOWED_TOOLS` restricts which Codex-style
-  runtime tools can execute without approval in a deployment. Unknown tool
-  names fail configuration before startup, and the active allowlist is exposed
-  only as non-secret audit metadata in config and metrics.
-- `KAGENT_SERVICE_RUNTIME_ALLOWED_TOOLS_BY_SUBJECT` applies stricter
-  or broader direct-execution tool policies to specific authenticated
-  `auth_subject` values. Matching subject entries override the global
-  allowlist; audit surfaces expose only
-  `runtime_allowed_tools_by_subject_count`, not bearer tokens.
-- `KAGENT_SERVICE_REQUEST_TIMEOUT_SECONDS` bounds HTTP request reads;
-  stalled request bodies return controlled `408 request_body_timeout` JSON
-  errors.
-- `KAGENT_SERVICE_RUN_TIMEOUT_SECONDS` bounds `/runtime/run` and
-  `/runtime/run/stream` execution and returns controlled errors for slow runs.
-- `KAGENT_SERVICE_ALLOW_FULL_TRACE_RESPONSE` is disabled by default;
-  when disabled, client requests with `full_trace=true` return
-  `full_trace_disabled` instead of exposing internal trace events in HTTP
-  responses.
-- Structured failure responses include stable `error_code` values so clients
-  and alerts can branch without parsing human-readable messages.
-- `KAGENT_SERVICE_TRACE_DIR` persists full traces only when explicitly
-  configured.
-- The systemd unit sets `UMask=0077` so persisted trace and state files default
-  to owner-only permissions on VM or bare-metal deployments.
-- Trace persistence writes owner-only `0600` JSON files through same-directory
-  owner-only temporary files before atomic replacement, and tightens the trace
-  directory to `0700`, so direct Docker, Kubernetes, or CLI runs do not depend
-  only on process umask for trace confidentiality.
-- HTTP responses include `X-Content-Type-Options: nosniff` so intermediaries
-  and browser-like clients do not reinterpret JSON or metrics payloads.
-- HTTP responses include `Cache-Control: no-store` so intermediaries and
-  clients do not retain runtime config, agent results, metrics, or structured
-  error payloads.
-- HTTP responses include `Referrer-Policy: no-referrer` to reduce request path
-  or query leakage when browser-like clients or proxies follow links from API
-  responses.
-- HTTP responses include `Content-Security-Policy: default-src 'none';
-  frame-ancestors 'none'; base-uri 'none'` so browser-like clients do not
-  execute response content, embed the API in frames, or resolve relative base
-  URLs from service responses.
-- HTTP responses also include `X-Frame-Options: DENY` for legacy clients and
-  gateway audits that still check frame protection outside CSP support.
-- HTTP `Server` headers expose only the service product token and do not expose
-  the Python runtime version.
-- Caller-provided `X-Request-ID` values are accepted only when they are
-  non-empty printable ASCII strings of at most 128 characters; unsafe values
-  are replaced with service-generated UUIDs before response echoing or access
-  logging.
-- Trace persistence keeps generated trace files inside the configured trace
-  directory by sanitizing trace file names before writing, preventing path traversal
-  through malformed `run_id` values.
-- The Kubernetes `NetworkPolicy` permits service ingress on port `8000` only
-  from pods whose namespace and pod labels both set
-  `kagent-access: "true"`. Label trusted ingress gateways,
-  monitoring scrapers, or internal callers explicitly instead of relying on
-  namespace-wide default reachability.
+Shell commands are non-interactive, time-bounded, output-bounded, and executed
+with a minimal environment that excludes provider secrets. The working
+directory stays inside the local workspace. Destructive commands,
+secret-exposing environment reads, pipe-to-shell installers, network-capable
+shell clients, and common inline network APIs are rejected. An OS sandbox is
+used where available; otherwise the runtime reports the softer confinement
+boundary in its observation.
 
-Keep the service behind a trusted reverse proxy for TLS termination, request
-timeouts, and network-level access control when exposed outside localhost.
+Outbound requests use a dedicated approval-gated tool. Destination validation
+rejects private, loopback, link-local, credential-bearing, and secret-like
+targets. Redirect following is disabled, and response size and execution time
+are bounded.
+
+## Secret redaction and provider configuration
+
+Provider setup stores configuration at `~/.kagent/config/provider.json` by
+default. The file is owner-only, and provider snapshots sent to Ink expose only
+configuration status, provider label, endpoint presence, model, and API-key
+presence. The secret value is never included.
+
+Runtime text, local session memory, approval summaries, trace data, and
+runtime/presentation content apply secret redaction for common API keys,
+credential headers, bearer-like values, and URL credentials before user-visible
+reuse or persistence. Keep credentials in the provider file, environment, or a
+local secret manager; do not place them in goals, metadata, tags, workspace
+files, or command output.
+
+## Owner-only session state and trace files
+
+The default user state is below `~/.kagent`:
+
+```text
+~/.kagent/config/provider.json
+~/.kagent/state/sessions/
+~/.kagent/state/pending-approvals/
+~/.kagent/state/patches/
+~/.kagent/cache/npm-python/
+```
+
+Set `KAGENT_HOME` to relocate the complete user-level boundary. By default, each
+Ink launch generates fresh session-memory and pending-approval paths. Explicit
+`KAGENT_SESSION_MEMORY_PATH` and `KAGENT_PENDING_APPROVAL_PATH` values can reuse
+paths across launches or be managed by an embedding client. A child restart in
+the active Ink client keeps the active paths. An approval marked as executing is
+not replayed automatically after interruption.
+
+Session-memory and pending-approval readers and writers require owner-only
+state and reject symlink files and symlink parents. Their directories are
+created or tightened to `0700`, and private JSON state is written as `0600`
+through same-directory temporary files followed by atomic replacement.
+
+Trace persistence separately creates or tightens its output directory to
+`0700`, sanitizes generated names, writes an owner-only temporary file, and
+atomically replaces the final trace. `kagent-trace-replay` follows normal
+filesystem path resolution when reading a supplied file, so use it only with a
+trusted, owner-controlled path; it does not provide the session-state symlink
+checks described above.
+
+## Managed runtime integrity
+
+The managed runtime integrity boundary starts with the npm launcher, which
+prepares an immutable Python environment under the resolved
+Kagent cache. Its identity includes platform, architecture, Python ABI, and the
+dependency hash. Preparation happens in a private staging directory and final
+publication is atomic, preventing partially installed environments from being
+selected by another launcher.
+
+Release artifacts can be recorded with `kagent-release-manifest`. Verification
+checks package name, version, artifact count, file type, size, and `sha256`
+before the artifact is trusted. Treat a mismatch as a local supply-chain or
+artifact-handling failure and rebuild from a clean source checkout.
+
+Update channels are limited to the npm stable/latest and beta/next tags. The
+launcher invokes fixed package-manager arguments for checks and upgrades, keeps
+update metadata separate from session state, and never imports secrets into the
+managed runtime cache key.

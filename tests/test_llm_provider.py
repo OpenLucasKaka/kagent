@@ -3,7 +3,6 @@ import stat
 import urllib.error
 from pathlib import Path
 
-import kagent.providers.llm as llm_provider
 from kagent.providers.llm import (
     FakeLLMProvider,
     LLMProviderConfig,
@@ -19,6 +18,7 @@ from kagent.providers.llm import (
     save_provider_config,
     validate_provider_setup_config,
 )
+from kagent.utils import paths as path_utils
 
 
 def test_provider_config_reads_openai_compatible_environment_without_exposing_key():
@@ -73,24 +73,23 @@ def test_provider_config_defaults_to_unconfigured_runtime():
 
 def test_provider_config_from_sources_resolves_default_path_from_supplied_env(
     tmp_path,
-    monkeypatch,
 ):
-    loaded_paths = []
     kagent_home = tmp_path / "isolated-kagent-home"
-    monkeypatch.setattr(
-        llm_provider,
-        "load_provider_config",
-        lambda path: loaded_paths.append(path) or LLMProviderConfig(),
+    config_path = kagent_home / "config" / "provider.json"
+    save_provider_config(
+        LLMProviderConfig(base_url="https://stored.example/v1", model="stored"),
+        str(config_path),
     )
 
-    LLMProviderConfig.from_sources(
+    config = LLMProviderConfig.from_sources(
         {
             "HOME": str(tmp_path / "isolated-user-home"),
             "KAGENT_HOME": str(kagent_home),
         }
     )
 
-    assert loaded_paths == [str(kagent_home / "config" / "provider.json")]
+    assert config.base_url == "https://stored.example/v1"
+    assert config.model == "stored"
 
 
 def test_provider_config_can_be_saved_loaded_and_overridden_by_env(tmp_path):
@@ -288,7 +287,7 @@ def test_default_provider_config_path_uses_kagent_home_after_migration(
 ):
     calls = []
     monkeypatch.setattr(
-        llm_provider,
+        path_utils,
         "migrate_legacy_kagent_state",
         lambda env: calls.append(env),
         raising=False,
@@ -308,15 +307,13 @@ def test_default_provider_config_path_explicit_override_skips_migration(
 ):
     explicit = tmp_path / "explicit.json"
     monkeypatch.setattr(
-        llm_provider,
+        path_utils,
         "migrate_legacy_kagent_state",
         lambda env: (_ for _ in ()).throw(AssertionError("migration called")),
         raising=False,
     )
 
-    assert default_provider_config_path({"KAGENT_LLM_CONFIG_PATH": str(explicit)}) == str(
-        explicit
-    )
+    assert default_provider_config_path({"KAGENT_LLM_CONFIG_PATH": str(explicit)}) == str(explicit)
 
 
 def test_provider_config_rejects_symlink_paths(tmp_path):
@@ -388,9 +385,7 @@ def test_openai_compatible_provider_retries_transient_http_errors():
             hdrs={},
             fp=io.BytesIO(b"temporary"),
         ),
-        _FakeHTTPResponse(
-            b'{"choices":[{"message":{"content":"{\\"actions\\":[]}"}}]}'
-        ),
+        _FakeHTTPResponse(b'{"choices":[{"message":{"content":"{\\"actions\\":[]}"}}]}'),
     ]
 
     def open_url(request, *, timeout):
@@ -491,9 +486,7 @@ def test_openai_compatible_provider_retries_model_unloaded_http_errors():
             hdrs={},
             fp=io.BytesIO(b'{"error":"Model unloaded."}'),
         ),
-        _FakeHTTPResponse(
-            b'{"choices":[{"message":{"content":"{\\"actions\\":[]}"}}]}'
-        ),
+        _FakeHTTPResponse(b'{"choices":[{"message":{"content":"{\\"actions\\":[]}"}}]}'),
     ]
 
     def open_url(request, *, timeout):
@@ -567,9 +560,7 @@ def test_openai_compatible_provider_uses_numeric_retry_after_header():
             hdrs={"Retry-After": "1.5"},
             fp=io.BytesIO(b"rate limited"),
         ),
-        _FakeHTTPResponse(
-            b'{"choices":[{"message":{"content":"{\\"actions\\":[]}"}}]}'
-        ),
+        _FakeHTTPResponse(b'{"choices":[{"message":{"content":"{\\"actions\\":[]}"}}]}'),
     ]
 
     def open_url(request, *, timeout):
@@ -605,9 +596,7 @@ def test_openai_compatible_provider_redacts_secret_like_error_body_values():
             code=401,
             msg="unauthorized",
             hdrs={},
-            fp=io.BytesIO(
-                f'{{"error":"invalid api key {api_key} for request"}}'.encode()
-            ),
+            fp=io.BytesIO(f'{{"error":"invalid api key {api_key} for request"}}'.encode()),
         )
 
     provider = OpenAICompatibleProvider(

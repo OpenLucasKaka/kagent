@@ -5,18 +5,19 @@ from pathlib import Path
 import pytest
 
 import kagent.cli.pending_approval as pending_approval_store
-import kagent.cli.stdio_runtime as stdio_runtime_module
+import kagent.cli.runtime_session as runtime_session_module
 from kagent.cli.pending_approval import (
     clear_pending_approval,
     default_pending_approval_path,
     load_pending_approval,
     save_pending_approval,
 )
-from kagent.cli.stdio_runtime import (
+from kagent.cli.runtime_session import (
     PendingApproval,
     StdioRuntimeSession,
-    run_stdio_runtime,
 )
+from kagent.cli.stdio_runtime import run_stdio_runtime
+from kagent.utils import paths as path_utils
 
 
 def test_pending_approval_store_is_owner_only_and_atomic(tmp_path):
@@ -46,7 +47,7 @@ def test_default_pending_approval_path_uses_kagent_home_after_migration(
 ):
     calls = []
     monkeypatch.setattr(
-        pending_approval_store,
+        path_utils,
         "migrate_legacy_kagent_state",
         lambda env: calls.append(env),
         raising=False,
@@ -68,15 +69,15 @@ def test_default_pending_approval_path_explicit_override_skips_migration(
 ):
     explicit = tmp_path / "pending.json"
     monkeypatch.setattr(
-        pending_approval_store,
+        path_utils,
         "migrate_legacy_kagent_state",
         lambda env: (_ for _ in ()).throw(AssertionError("migration called")),
         raising=False,
     )
 
-    assert default_pending_approval_path(
-        {"KAGENT_PENDING_APPROVAL_PATH": str(explicit)}
-    ) == str(explicit)
+    assert default_pending_approval_path({"KAGENT_PENDING_APPROVAL_PATH": str(explicit)}) == str(
+        explicit
+    )
 
 
 def test_pending_approval_store_rejects_symlink_paths(tmp_path):
@@ -214,7 +215,7 @@ def test_stdio_runtime_releases_in_memory_approval_after_worker_exception(
         raise RuntimeError("worker crashed")
 
     monkeypatch.setattr(
-        stdio_runtime_module,
+        runtime_session_module,
         "run_runtime_agent",
         raise_worker_error,
     )

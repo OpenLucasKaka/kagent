@@ -1,18 +1,28 @@
 "use strict";
-
-const childProcess = require("child_process");
-const crypto = require("crypto");
-const fs = require("fs");
-const path = require("path");
-
-const { kagentCachePath, resolveKagentHome } = require("./kagent-home");
-
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports._internals = void 0;
+exports.readUpdateState = readUpdateState;
+exports.writeUpdateState = writeUpdateState;
+exports.ensurePythonRuntime = ensurePythonRuntime;
+exports.spawnPythonModule = spawnPythonModule;
+exports.runPythonEntrypoint = runPythonEntrypoint;
+/**
+ * Install or reuse the managed Python runtime and spawn trusted package modules.
+ * This TypeScript file is the sole authored source for the compiled runner.
+ */
+const node_child_process_1 = __importDefault(require("node:child_process"));
+const node_crypto_1 = __importDefault(require("node:crypto"));
+const node_fs_1 = __importDefault(require("node:fs"));
+const node_path_1 = __importDefault(require("node:path"));
+const kagent_home_1 = require("./kagent-home");
 const TEMP_RUNTIME_STALE_MS = 24 * 60 * 60 * 1000;
 const PYTHON_ENTRYPOINTS = Object.freeze({
-  kagent: "import sys; sys.argv = sys.argv[1:]; from kagent.cli import main; raise SystemExit(main())",
-  "kagent-serve": "import sys; sys.argv = sys.argv[1:]; from kagent.service import main; raise SystemExit(main())"
+    kagent: "import sys; sys.argv = sys.argv[1:]; from kagent.cli import main; raise SystemExit(main())"
 });
-const SECURE_FILESYSTEM_HELPER = String.raw`
+const SECURE_FILESYSTEM_HELPER = String.raw `
 import ctypes
 import errno
 import os
@@ -306,574 +316,501 @@ except BaseException as error:
     sys.stderr.write(f"{error}\n")
     raise SystemExit(1)
 `;
-
+function isErrorCode(error, code) {
+    return error instanceof Error && error.code === code;
+}
+function errorMessage(error) {
+    return error instanceof Error ? error.message : String(error);
+}
 function packageRoot() {
-  return path.resolve(__dirname, "..", "..");
+    return node_path_1.default.resolve(__dirname, "..", "..");
 }
-
 function readPackageVersion(root) {
-  const packageJsonPath = path.join(root, "package.json");
-  const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf8"));
-  return packageJson.version;
+    const packageJsonPath = node_path_1.default.join(root, "package.json");
+    const packageJson = JSON.parse(node_fs_1.default.readFileSync(packageJsonPath, "utf8"));
+    return String(packageJson.version);
 }
-
 function maybePrintNodeHandledOutput(commandName, args, version) {
-  if (commandName !== "kagent") {
-    return false;
-  }
-  const versionOutput = versionOutputTarget(args);
-  if (versionOutput === null) {
-    return false;
-  }
-  const body = `${JSON.stringify({ version }, null, 2)}\n`;
-  if (versionOutput) {
-    fs.writeFileSync(versionOutput, body, { encoding: "utf8" });
-  } else {
-    process.stdout.write(body);
-  }
-  return true;
+    if (commandName !== "kagent") {
+        return false;
+    }
+    const versionOutput = versionOutputTarget(args);
+    if (versionOutput === null) {
+        return false;
+    }
+    const body = `${JSON.stringify({ version }, null, 2)}\n`;
+    if (versionOutput) {
+        node_fs_1.default.writeFileSync(versionOutput, body, { encoding: "utf8" });
+    }
+    else {
+        process.stdout.write(body);
+    }
+    return true;
 }
-
 function versionOutputTarget(args) {
-  if (args.length === 1 && args[0] === "--version") {
-    return "";
-  }
-  if (args.length === 3 && args[0] === "--version" && args[1] === "--output") {
-    return args[2];
-  }
-  if (args.length === 3 && args[0] === "--output" && args[2] === "--version") {
-    return args[1];
-  }
-  return null;
+    if (args.length === 1 && args[0] === "--version") {
+        return "";
+    }
+    if (args.length === 3 && args[0] === "--version" && args[1] === "--output") {
+        return args[2];
+    }
+    if (args.length === 3 && args[0] === "--output" && args[2] === "--version") {
+        return args[1];
+    }
+    return null;
 }
-
 function cacheRoot(env = process.env) {
-  if (env.KAGENT_NODE_VENV) {
-    return path.resolve(env.KAGENT_NODE_VENV);
-  }
-  return kagentCachePath("npm-python", env);
+    if (env.KAGENT_NODE_VENV) {
+        return node_path_1.default.resolve(env.KAGENT_NODE_VENV);
+    }
+    return (0, kagent_home_1.kagentCachePath)("npm-python", env);
 }
-
 function metadataCacheRoot(env = process.env) {
-  return path.dirname(kagentCachePath("npm-python", env));
+    return node_path_1.default.dirname((0, kagent_home_1.kagentCachePath)("npm-python", env));
 }
-
 function updateStatePath(env = process.env) {
-  return path.join(metadataCacheRoot(env), "npm-self-update.json");
+    return node_path_1.default.join(metadataCacheRoot(env), "npm-self-update.json");
 }
-
 function rejectSymlinks(targetPath) {
-  const resolved = path.resolve(targetPath);
-  const parsed = path.parse(resolved);
-  const parts = resolved.slice(parsed.root.length).split(path.sep).filter(Boolean);
-  let current = parsed.root;
-  for (const part of parts) {
-    current = path.join(current, part);
+    const resolved = node_path_1.default.resolve(targetPath);
+    const parsed = node_path_1.default.parse(resolved);
+    const parts = resolved.slice(parsed.root.length).split(node_path_1.default.sep).filter(Boolean);
+    let current = parsed.root;
+    for (const part of parts) {
+        current = node_path_1.default.join(current, part);
+        let stat;
+        try {
+            stat = node_fs_1.default.lstatSync(current);
+        }
+        catch (error) {
+            if (isErrorCode(error, "ENOENT")) {
+                return;
+            }
+            throw error;
+        }
+        if (stat.isSymbolicLink()) {
+            throw new Error(`refusing symbolic link in managed path: ${current}`);
+        }
+    }
+}
+function ensurePrivateDirectory(directory) {
+    const resolved = node_path_1.default.resolve(directory);
+    runSecureFilesystemOperation("ensure-directory", resolved);
+    return directory;
+}
+function ensureCacheRoot(env = process.env) {
+    if (env.KAGENT_NODE_VENV) {
+        return ensurePrivateDirectory(node_path_1.default.resolve(env.KAGENT_NODE_VENV));
+    }
+    const home = ensurePrivateDirectory((0, kagent_home_1.resolveKagentHome)(env));
+    const cache = ensurePrivateDirectory(node_path_1.default.join(home, "cache"));
+    return ensurePrivateDirectory(node_path_1.default.join(cache, "npm-python"));
+}
+function ensureMetadataCacheRoot(env = process.env) {
+    const home = ensurePrivateDirectory((0, kagent_home_1.resolveKagentHome)(env));
+    return ensurePrivateDirectory(node_path_1.default.join(home, "cache"));
+}
+function writePrivateFile(filePath, body) {
+    runSecureFilesystemOperation("write-file", node_path_1.default.resolve(filePath), body);
+}
+function assertSupportedPlatform(platform = process.platform) {
+    if (platform !== "darwin" && platform !== "linux") {
+        throw new Error(`kagent npm Python runtime supports only macOS and Linux, not ${platform}`);
+    }
+}
+function runSecureFilesystemOperation(operation, targetPath, body = "", extraArgs = []) {
+    assertSupportedPlatform();
+    const python = findPython();
+    const result = node_child_process_1.default.spawnSync(python, ["-c", SECURE_FILESYSTEM_HELPER, operation, targetPath].concat(extraArgs), {
+        encoding: "utf8",
+        env: process.env,
+        input: body,
+        stdio: ["pipe", "pipe", "pipe"]
+    });
+    if (result.error) {
+        throw result.error;
+    }
+    if (result.status !== 0) {
+        const detail = String(result.stderr || result.stdout || "").trim();
+        const suffix = detail ? `: ${detail.slice(-4000)}` : "";
+        throw new Error(`secure filesystem ${operation} failed for ${targetPath}${suffix}`);
+    }
+    return String(result.stdout || "").trim();
+}
+function privateFileStat(filePath) {
     let stat;
     try {
-      stat = fs.lstatSync(current);
-    } catch (error) {
-      if (error.code === "ENOENT") {
-        return;
-      }
-      throw error;
+        stat = node_fs_1.default.lstatSync(filePath);
+    }
+    catch (error) {
+        if (isErrorCode(error, "ENOENT")) {
+            return null;
+        }
+        throw error;
     }
     if (stat.isSymbolicLink()) {
-      throw new Error(`refusing symbolic link in managed path: ${current}`);
+        throw new Error(`refusing symbolic link in managed path: ${filePath}`);
     }
-  }
-}
-
-function ensurePrivateDirectory(directory) {
-  const resolved = path.resolve(directory);
-  runSecureFilesystemOperation("ensure-directory", resolved);
-  return directory;
-}
-
-function ensureCacheRoot(env = process.env) {
-  if (env.KAGENT_NODE_VENV) {
-    return ensurePrivateDirectory(path.resolve(env.KAGENT_NODE_VENV));
-  }
-  const home = ensurePrivateDirectory(resolveKagentHome(env));
-  const cache = ensurePrivateDirectory(path.join(home, "cache"));
-  return ensurePrivateDirectory(path.join(cache, "npm-python"));
-}
-
-function ensureMetadataCacheRoot(env = process.env) {
-  const home = ensurePrivateDirectory(resolveKagentHome(env));
-  return ensurePrivateDirectory(path.join(home, "cache"));
-}
-
-function writePrivateFile(filePath, body) {
-  runSecureFilesystemOperation("write-file", path.resolve(filePath), body);
-}
-
-function assertSupportedPlatform(platform = process.platform) {
-  if (platform !== "darwin" && platform !== "linux") {
-    throw new Error(`kagent npm Python runtime supports only macOS and Linux, not ${platform}`);
-  }
-}
-
-function runSecureFilesystemOperation(operation, targetPath, body = "", extraArgs = []) {
-  assertSupportedPlatform();
-  const python = findPython();
-  const result = childProcess.spawnSync(
-    python,
-    ["-c", SECURE_FILESYSTEM_HELPER, operation, targetPath].concat(extraArgs),
-    {
-      encoding: "utf8",
-      env: process.env,
-      input: body,
-      stdio: ["pipe", "pipe", "pipe"]
+    if (!stat.isFile()) {
+        throw new Error(`managed path is not a file: ${filePath}`);
     }
-  );
-  if (result.error) {
-    throw result.error;
-  }
-  if (result.status !== 0) {
-    const detail = String(result.stderr || result.stdout || "").trim();
-    const suffix = detail ? `: ${detail.slice(-4000)}` : "";
-    throw new Error(
-      `secure filesystem ${operation} failed for ${targetPath}${suffix}`
-    );
-  }
-  return String(result.stdout || "").trim();
+    return stat;
 }
-
-function privateFileStat(filePath) {
-  let stat;
-  try {
-    stat = fs.lstatSync(filePath);
-  } catch (error) {
-    if (error.code === "ENOENT") {
-      return null;
-    }
-    throw error;
-  }
-  if (stat.isSymbolicLink()) {
-    throw new Error(`refusing symbolic link in managed path: ${filePath}`);
-  }
-  if (!stat.isFile()) {
-    throw new Error(`managed path is not a file: ${filePath}`);
-  }
-  return stat;
-}
-
 function validatePrivateDirectory(directory) {
-  runSecureFilesystemOperation("validate-directory", path.resolve(directory));
+    runSecureFilesystemOperation("validate-directory", node_path_1.default.resolve(directory));
 }
-
 function createTempRuntime(finalDirectory) {
-  return runSecureFilesystemOperation("create-temp-directory", path.resolve(finalDirectory));
+    return runSecureFilesystemOperation("create-temp-directory", node_path_1.default.resolve(finalDirectory));
 }
-
 function removeTempRuntime(directory) {
-  runSecureFilesystemOperation("remove-tree", path.resolve(directory));
+    runSecureFilesystemOperation("remove-tree", node_path_1.default.resolve(directory));
 }
-
 function cleanupStaleTempRuntimes(parentDirectory, staleMs = TEMP_RUNTIME_STALE_MS) {
-  runSecureFilesystemOperation(
-    "cleanup-temp-directories",
-    path.resolve(parentDirectory),
-    "",
-    [String(Date.now() - staleMs)]
-  );
+    runSecureFilesystemOperation("cleanup-temp-directories", node_path_1.default.resolve(parentDirectory), "", [String(Date.now() - staleMs)]);
 }
-
 function publishRuntime(tempDirectory, finalDirectory, platformOverride = "") {
-  return runSecureFilesystemOperation(
-    "publish-directory",
-    path.resolve(tempDirectory),
-    "",
-    [path.resolve(finalDirectory), platformOverride]
-  );
+    return runSecureFilesystemOperation("publish-directory", node_path_1.default.resolve(tempDirectory), "", [node_path_1.default.resolve(finalDirectory), platformOverride]);
 }
-
 function candidatePythons() {
-  const configured = process.env.KAGENT_PYTHON ? [process.env.KAGENT_PYTHON] : [];
-  return configured.concat(["python3", "python"]);
+    const configured = process.env.KAGENT_PYTHON ? [process.env.KAGENT_PYTHON] : [];
+    return configured.concat(["python3", "python"]);
 }
-
 function commandWorks(command, args) {
-  const result = childProcess.spawnSync(command, args, {
-    encoding: "utf8",
-    stdio: "ignore"
-  });
-  return result.status === 0;
+    const result = node_child_process_1.default.spawnSync(command, args, {
+        encoding: "utf8",
+        stdio: "ignore"
+    });
+    return result.status === 0;
 }
-
 function findPython() {
-  for (const command of candidatePythons()) {
-    if (commandWorks(command, ["-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)"])) {
-      return command;
-    }
-  }
-  throw new Error("kagent requires Python 3.9+. Install python3 or set KAGENT_PYTHON.");
-}
-
-function runChecked(command, args, options) {
-  const result = childProcess.spawnSync(command, args, {
-    cwd: options.cwd,
-    env: process.env,
-    encoding: "utf8",
-    stdio: options.stdio || "inherit"
-  });
-  if (result.error) {
-    throw result.error;
-  }
-  if (result.status !== 0) {
-    const detail = [result.stdout, result.stderr]
-      .filter((value) => typeof value === "string" && value.trim())
-      .join("\n")
-      .trim();
-    const suffix = detail ? `\n${detail.slice(-4000)}` : "";
-    throw new Error(
-      `${command} ${args.join(" ")} failed with exit code ${result.status}${suffix}`
-    );
-  }
-}
-
-function readUpdateState(env = process.env) {
-  const statePath = updateStatePath(env);
-  rejectSymlinks(statePath);
-  if (!privateFileStat(statePath)) {
-    return null;
-  }
-  try {
-    const state = JSON.parse(fs.readFileSync(statePath, "utf8"));
-    return state && typeof state === "object" ? state : null;
-  } catch (_error) {
-    return null;
-  }
-}
-
-function writeUpdateState(state, env = process.env) {
-  const statePath = path.join(ensureMetadataCacheRoot(env), "npm-self-update.json");
-  writePrivateFile(statePath, `${JSON.stringify(state, null, 2)}\n`);
-}
-
-function venvPythonPath(venvDir) {
-  if (process.platform === "win32") {
-    return path.join(venvDir, "Scripts", "python.exe");
-  }
-  return path.join(venvDir, "bin", "python");
-}
-
-function markerPath(venvDir) {
-  return path.join(venvDir, ".kagent-node-install.json");
-}
-
-function installMarker(version, dependencyFingerprint, pythonIdentityHash) {
-  return {
-    schema: 1,
-    dependencyHash: dependencyFingerprint,
-    pythonIdentityHash,
-    createdFromVersion: version
-  };
-}
-
-function sha256(value) {
-  return crypto.createHash("sha256").update(value).digest("hex");
-}
-
-function projectTable(pyproject) {
-  const match = pyproject.match(/^\s*\[project\]\s*(?:#.*)?$/m);
-  if (!match) {
-    throw new Error("pyproject.toml does not declare [project]");
-  }
-  const bodyStart = match.index + match[0].length;
-  const remaining = pyproject.slice(bodyStart);
-  const nextTable = remaining.search(/^\s*\[/m);
-  return nextTable === -1 ? remaining : remaining.slice(0, nextTable);
-}
-
-function tomlString(value) {
-  if (value.startsWith('"')) {
-    return JSON.parse(value);
-  }
-  return value.slice(1, -1);
-}
-
-function projectString(project, key) {
-  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = project.match(
-    new RegExp(`^\\s*${escapedKey}\\s*=\\s*("(?:\\\\.|[^"\\\\])*"|'[^']*')\\s*(?:#.*)?$`, "m")
-  );
-  if (!match) {
-    throw new Error(`pyproject.toml [project] does not declare ${key}`);
-  }
-  return tomlString(match[1]);
-}
-
-function projectStringArray(project, key) {
-  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const assignment = new RegExp(`^\\s*${escapedKey}\\s*=\\s*\\[`, "m").exec(project);
-  if (!assignment) {
-    throw new Error(`pyproject.toml [project] does not declare ${key}`);
-  }
-  const values = [];
-  let index = assignment.index + assignment[0].length;
-  while (index < project.length) {
-    const character = project[index];
-    if (character === "]") {
-      return values;
-    }
-    if (character === "#") {
-      while (index < project.length && project[index] !== "\n") index += 1;
-      continue;
-    }
-    if (character === '"' || character === "'") {
-      const quote = character;
-      const start = index;
-      index += 1;
-      while (index < project.length) {
-        if (quote === '"' && project[index] === "\\") {
-          index += 2;
-          continue;
+    for (const command of candidatePythons()) {
+        if (commandWorks(command, ["-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)"])) {
+            return command;
         }
-        if (project[index] === quote) {
-          index += 1;
-          values.push(tomlString(project.slice(start, index)));
-          break;
+    }
+    throw new Error("kagent requires Python 3.9+. Install python3 or set KAGENT_PYTHON.");
+}
+function runChecked(command, args, options) {
+    const result = node_child_process_1.default.spawnSync(command, args, {
+        cwd: options.cwd,
+        env: process.env,
+        encoding: "utf8",
+        stdio: options.stdio || "inherit"
+    });
+    if (result.error) {
+        throw result.error;
+    }
+    if (result.status !== 0) {
+        const detail = [result.stdout, result.stderr]
+            .filter((value) => typeof value === "string" && Boolean(value.trim()))
+            .join("\n")
+            .trim();
+        const suffix = detail ? `\n${detail.slice(-4000)}` : "";
+        throw new Error(`${command} ${args.join(" ")} failed with exit code ${result.status}${suffix}`);
+    }
+}
+function readUpdateState(env = process.env) {
+    const statePath = updateStatePath(env);
+    rejectSymlinks(statePath);
+    if (!privateFileStat(statePath)) {
+        return null;
+    }
+    try {
+        const state = JSON.parse(node_fs_1.default.readFileSync(statePath, "utf8"));
+        return state && typeof state === "object" && !Array.isArray(state)
+            ? state
+            : null;
+    }
+    catch (_error) {
+        return null;
+    }
+}
+function writeUpdateState(state, env = process.env) {
+    const statePath = node_path_1.default.join(ensureMetadataCacheRoot(env), "npm-self-update.json");
+    writePrivateFile(statePath, `${JSON.stringify(state, null, 2)}\n`);
+}
+function venvPythonPath(venvDir) {
+    if (process.platform === "win32") {
+        return node_path_1.default.join(venvDir, "Scripts", "python.exe");
+    }
+    return node_path_1.default.join(venvDir, "bin", "python");
+}
+function markerPath(venvDir) {
+    return node_path_1.default.join(venvDir, ".kagent-node-install.json");
+}
+function installMarker(version, dependencyFingerprint, pythonIdentityHash) {
+    return {
+        schema: 1,
+        dependencyHash: dependencyFingerprint,
+        pythonIdentityHash,
+        createdFromVersion: version
+    };
+}
+function sha256(value) {
+    return node_crypto_1.default.createHash("sha256").update(value).digest("hex");
+}
+function projectTable(pyproject) {
+    const match = pyproject.match(/^\s*\[project\]\s*(?:#.*)?$/m);
+    if (!match) {
+        throw new Error("pyproject.toml does not declare [project]");
+    }
+    const bodyStart = (match.index ?? 0) + match[0].length;
+    const remaining = pyproject.slice(bodyStart);
+    const nextTable = remaining.search(/^\s*\[/m);
+    return nextTable === -1 ? remaining : remaining.slice(0, nextTable);
+}
+function tomlString(value) {
+    if (value.startsWith('"')) {
+        return JSON.parse(value);
+    }
+    return value.slice(1, -1);
+}
+function projectString(project, key) {
+    const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const match = project.match(new RegExp(`^\\s*${escapedKey}\\s*=\\s*("(?:\\\\.|[^"\\\\])*"|'[^']*')\\s*(?:#.*)?$`, "m"));
+    if (!match) {
+        throw new Error(`pyproject.toml [project] does not declare ${key}`);
+    }
+    return tomlString(match[1]);
+}
+function projectStringArray(project, key) {
+    const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const assignment = new RegExp(`^\\s*${escapedKey}\\s*=\\s*\\[`, "m").exec(project);
+    if (!assignment) {
+        throw new Error(`pyproject.toml [project] does not declare ${key}`);
+    }
+    const values = [];
+    let index = assignment.index + assignment[0].length;
+    while (index < project.length) {
+        const character = project[index];
+        if (character === "]") {
+            return values;
+        }
+        if (character === "#") {
+            while (index < project.length && project[index] !== "\n")
+                index += 1;
+            continue;
+        }
+        if (character === '"' || character === "'") {
+            const quote = character;
+            const start = index;
+            index += 1;
+            while (index < project.length) {
+                if (quote === '"' && project[index] === "\\") {
+                    index += 2;
+                    continue;
+                }
+                if (project[index] === quote) {
+                    index += 1;
+                    values.push(tomlString(project.slice(start, index)));
+                    break;
+                }
+                index += 1;
+            }
+            if (project[index - 1] !== quote) {
+                throw new Error(`unterminated string in [project].${key}`);
+            }
+            continue;
         }
         index += 1;
-      }
-      if (project[index - 1] !== quote) {
-        throw new Error(`unterminated string in [project].${key}`);
-      }
-      continue;
     }
-    index += 1;
-  }
-  throw new Error(`unterminated array in [project].${key}`);
+    throw new Error(`unterminated array in [project].${key}`);
 }
-
 function dependencyHash(root) {
-  const pyproject = fs.readFileSync(path.join(root, "pyproject.toml"), "utf8");
-  const project = projectTable(pyproject);
-  return sha256(JSON.stringify({
-    requiresPython: projectString(project, "requires-python"),
-    dependencies: projectStringArray(project, "dependencies")
-  }));
+    const pyproject = node_fs_1.default.readFileSync(node_path_1.default.join(root, "pyproject.toml"), "utf8");
+    const project = projectTable(pyproject);
+    return sha256(JSON.stringify({
+        requiresPython: projectString(project, "requires-python"),
+        dependencies: projectStringArray(project, "dependencies")
+    }));
 }
-
 function readMarker(venvDir) {
-  const pathToMarker = markerPath(venvDir);
-  if (!privateFileStat(pathToMarker)) {
-    return null;
-  }
-  try {
-    return JSON.parse(fs.readFileSync(pathToMarker, "utf8"));
-  } catch (_error) {
-    return null;
-  }
+    const pathToMarker = markerPath(venvDir);
+    if (!privateFileStat(pathToMarker)) {
+        return null;
+    }
+    try {
+        const value = JSON.parse(node_fs_1.default.readFileSync(pathToMarker, "utf8"));
+        return value && typeof value === "object" && !Array.isArray(value)
+            ? value
+            : null;
+    }
+    catch (_error) {
+        return null;
+    }
 }
-
 function markerMatches(actual, expected) {
-  return Boolean(actual) &&
-    actual.schema === expected.schema &&
-    actual.dependencyHash === expected.dependencyHash &&
-    actual.pythonIdentityHash === expected.pythonIdentityHash;
+    return actual !== null &&
+        actual.schema === expected.schema &&
+        actual.dependencyHash === expected.dependencyHash &&
+        actual.pythonIdentityHash === expected.pythonIdentityHash;
 }
-
 function writeMarker(venvDir, marker) {
-  writePrivateFile(markerPath(venvDir), `${JSON.stringify(marker, null, 2)}\n`);
+    writePrivateFile(markerPath(venvDir), `${JSON.stringify(marker, null, 2)}\n`);
 }
-
 function pythonRuntimeIdentity(python) {
-  const result = childProcess.spawnSync(
-    python,
-    ["-c", "import json, os, platform, sys, sysconfig; print(json.dumps({'implementation': sys.implementation.name, 'major': sys.version_info[0], 'minor': sys.version_info[1], 'cacheTag': sys.implementation.cache_tag, 'soabi': sysconfig.get_config_var('SOABI'), 'machine': platform.machine(), 'executable': os.path.realpath(sys.executable), 'prefix': os.path.realpath(sys.prefix), 'basePrefix': os.path.realpath(sys.base_prefix), 'execPrefix': os.path.realpath(sys.exec_prefix), 'baseExecPrefix': os.path.realpath(sys.base_exec_prefix)}))"],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }
-  );
-  if (result.error) {
-    throw result.error;
-  }
-  if (result.status !== 0) {
-    throw new Error(`failed to identify Python runtime: ${String(result.stderr || "").trim()}`);
-  }
-  const identity = JSON.parse(result.stdout);
-  if (!/^[A-Za-z0-9_-]+$/.test(identity.implementation) ||
-      identity.implementation.length > 24 ||
-      !Number.isInteger(identity.major) || !Number.isInteger(identity.minor) ||
-      identity.major < 0 || identity.minor < 0) {
-    throw new Error("Python runtime returned an invalid identity");
-  }
-  return identity;
+    const result = node_child_process_1.default.spawnSync(python, ["-c", "import json, os, platform, sys, sysconfig; print(json.dumps({'implementation': sys.implementation.name, 'major': sys.version_info[0], 'minor': sys.version_info[1], 'cacheTag': sys.implementation.cache_tag, 'soabi': sysconfig.get_config_var('SOABI'), 'machine': platform.machine(), 'executable': os.path.realpath(sys.executable), 'prefix': os.path.realpath(sys.prefix), 'basePrefix': os.path.realpath(sys.base_prefix), 'execPrefix': os.path.realpath(sys.exec_prefix), 'baseExecPrefix': os.path.realpath(sys.base_exec_prefix)}))"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    if (result.error) {
+        throw result.error;
+    }
+    if (result.status !== 0) {
+        throw new Error(`failed to identify Python runtime: ${String(result.stderr || "").trim()}`);
+    }
+    const identity = JSON.parse(result.stdout);
+    if (!/^[A-Za-z0-9_-]+$/.test(identity.implementation) ||
+        identity.implementation.length > 24 ||
+        !Number.isInteger(identity.major) || !Number.isInteger(identity.minor) ||
+        identity.major < 0 || identity.minor < 0) {
+        throw new Error("Python runtime returned an invalid identity");
+    }
+    return identity;
 }
-
 function safeRuntimeComponent(value, label, maxLength) {
-  if (typeof value !== "string" || value.length === 0 || value.length > maxLength ||
-      !/^[A-Za-z0-9_.-]+$/.test(value)) {
-    throw new Error(`invalid ${label} runtime component`);
-  }
-  return value;
+    if (typeof value !== "string" || value.length === 0 || value.length > maxLength ||
+        !/^[A-Za-z0-9_.-]+$/.test(value)) {
+        throw new Error(`invalid ${label} runtime component`);
+    }
+    return value;
 }
-
 function runtimeCacheDirectory(cache, identity, platform, arch, dependencyFingerprint) {
-  const implementation = safeRuntimeComponent(identity.implementation, "implementation", 24);
-  const hostPlatform = safeRuntimeComponent(platform, "platform", 24);
-  const hostArch = safeRuntimeComponent(arch, "architecture", 32);
-  const identityFingerprint = sha256(JSON.stringify(identity));
-  const abi = `${implementation}-${identity.major}.${identity.minor}-${identityFingerprint}`;
-  return path.join(cache, abi, `${hostPlatform}-${hostArch}`, dependencyFingerprint);
+    const implementation = safeRuntimeComponent(identity.implementation, "implementation", 24);
+    const hostPlatform = safeRuntimeComponent(platform, "platform", 24);
+    const hostArch = safeRuntimeComponent(arch, "architecture", 32);
+    const identityFingerprint = sha256(JSON.stringify(identity));
+    const abi = `${implementation}-${identity.major}.${identity.minor}-${identityFingerprint}`;
+    return node_path_1.default.join(cache, abi, `${hostPlatform}-${hostArch}`, dependencyFingerprint);
 }
-
 function runtimeState(venvDir, expectedMarker, pythonWorks = commandWorks) {
-  let stat;
-  try {
-    stat = fs.lstatSync(venvDir);
-  } catch (error) {
-    if (error.code === "ENOENT") {
-      return "missing";
+    let stat;
+    try {
+        stat = node_fs_1.default.lstatSync(venvDir);
     }
-    throw error;
-  }
-  if (stat.isSymbolicLink()) {
-    throw new Error(`refusing symbolic link in managed path: ${venvDir}`);
-  }
-  if (!stat.isDirectory()) {
-    throw new Error(`invalid cached Python runtime: ${venvDir}`);
-  }
-  validatePrivateDirectory(venvDir);
-  const marker = readMarker(venvDir);
-  const pythonPath = venvPythonPath(venvDir);
-  if (!markerMatches(marker, expectedMarker) ||
-      !fs.existsSync(pythonPath) || !pythonWorks(pythonPath, ["-c", "import kagent"])) {
-    throw new Error(`invalid cached Python runtime: ${venvDir}`);
-  }
-  return "valid";
+    catch (error) {
+        if (isErrorCode(error, "ENOENT")) {
+            return "missing";
+        }
+        throw error;
+    }
+    if (stat.isSymbolicLink()) {
+        throw new Error(`refusing symbolic link in managed path: ${venvDir}`);
+    }
+    if (!stat.isDirectory()) {
+        throw new Error(`invalid cached Python runtime: ${venvDir}`);
+    }
+    validatePrivateDirectory(venvDir);
+    const marker = readMarker(venvDir);
+    const pythonPath = venvPythonPath(venvDir);
+    if (!markerMatches(marker, expectedMarker) ||
+        !node_fs_1.default.existsSync(pythonPath) || !pythonWorks(pythonPath, ["-c", "import kagent"])) {
+        throw new Error(`invalid cached Python runtime: ${venvDir}`);
+    }
+    return "valid";
 }
-
 function ensureVenv(root, version, options = {}) {
-  const platform = options.platform || process.platform;
-  assertSupportedPlatform(platform);
-  const python = options.python || findPython();
-  const identity = options.pythonIdentity || pythonRuntimeIdentity(python);
-  const dependencyFingerprint = dependencyHash(root);
-  const pythonIdentityHash = sha256(JSON.stringify(identity));
-  const cache = options.cacheRoot || ensureCacheRoot();
-  const arch = options.arch || process.arch;
-  const venvDir = runtimeCacheDirectory(cache, identity, platform, arch, dependencyFingerprint);
-  const ensureDirectory = options.ensurePrivateDirectory || ensurePrivateDirectory;
-  const checkedRun = options.runChecked || runChecked;
-  const markerWriter = options.writeMarker || writeMarker;
-  const pythonWorks = options.runtimePythonWorks || commandWorks;
-  const expectedMarker = installMarker(version, dependencyFingerprint, pythonIdentityHash);
-  ensureDirectory(path.dirname(venvDir));
-  if (runtimeState(venvDir, expectedMarker, pythonWorks) === "valid") {
-    return venvDir;
-  }
-
-  cleanupStaleTempRuntimes(path.dirname(venvDir), options.tempRuntimeStaleMs);
-  if (runtimeState(venvDir, expectedMarker, pythonWorks) === "valid") {
-    return venvDir;
-  }
-  const tempDir = createTempRuntime(venvDir);
-  try {
-    process.stderr.write(`kagent: preparing Python runtime in ${tempDir}\n`);
-    checkedRun(python, ["-m", "venv", tempDir], { cwd: root });
-    const tempPython = venvPythonPath(tempDir);
-    process.stderr.write("kagent: preparing Python runtime\n");
-    checkedRun(
-      tempPython,
-      ["-m", "pip", "install", "--disable-pip-version-check", "--quiet", root],
-      { cwd: root, stdio: "pipe" }
-    );
-    markerWriter(tempDir, expectedMarker);
-    if (runtimeState(tempDir, expectedMarker, pythonWorks) !== "valid") {
-      throw new Error(`failed to prepare Python runtime: ${tempDir}`);
+    const platform = options.platform || process.platform;
+    assertSupportedPlatform(platform);
+    const python = options.python || findPython();
+    const identity = options.pythonIdentity || pythonRuntimeIdentity(python);
+    const dependencyFingerprint = dependencyHash(root);
+    const pythonIdentityHash = sha256(JSON.stringify(identity));
+    const cache = options.cacheRoot || ensureCacheRoot();
+    const arch = options.arch || process.arch;
+    const venvDir = runtimeCacheDirectory(cache, identity, platform, arch, dependencyFingerprint);
+    const ensureDirectory = options.ensurePrivateDirectory || ensurePrivateDirectory;
+    const checkedRun = options.runChecked || runChecked;
+    const markerWriter = options.writeMarker || writeMarker;
+    const pythonWorks = options.runtimePythonWorks || commandWorks;
+    const expectedMarker = installMarker(version, dependencyFingerprint, pythonIdentityHash);
+    ensureDirectory(node_path_1.default.dirname(venvDir));
+    if (runtimeState(venvDir, expectedMarker, pythonWorks) === "valid") {
+        return venvDir;
     }
-    const publishResult = publishRuntime(tempDir, venvDir);
-    if (publishResult !== "published" && publishResult !== "exists") {
-      throw new Error(`invalid Python runtime publish result: ${publishResult}`);
+    cleanupStaleTempRuntimes(node_path_1.default.dirname(venvDir), options.tempRuntimeStaleMs);
+    if (runtimeState(venvDir, expectedMarker, pythonWorks) === "valid") {
+        return venvDir;
     }
-    if (runtimeState(venvDir, expectedMarker, pythonWorks) !== "valid") {
-      throw new Error(`invalid cached Python runtime: ${venvDir}`);
+    const tempDir = createTempRuntime(venvDir);
+    try {
+        process.stderr.write(`kagent: preparing Python runtime in ${tempDir}\n`);
+        checkedRun(python, ["-m", "venv", tempDir], { cwd: root });
+        const tempPython = venvPythonPath(tempDir);
+        process.stderr.write("kagent: preparing Python runtime\n");
+        checkedRun(tempPython, ["-m", "pip", "install", "--disable-pip-version-check", "--quiet", root], { cwd: root, stdio: "pipe" });
+        markerWriter(tempDir, expectedMarker);
+        if (runtimeState(tempDir, expectedMarker, pythonWorks) !== "valid") {
+            throw new Error(`failed to prepare Python runtime: ${tempDir}`);
+        }
+        const publishResult = publishRuntime(tempDir, venvDir);
+        if (publishResult !== "published" && publishResult !== "exists") {
+            throw new Error(`invalid Python runtime publish result: ${publishResult}`);
+        }
+        if (runtimeState(venvDir, expectedMarker, pythonWorks) !== "valid") {
+            throw new Error(`invalid cached Python runtime: ${venvDir}`);
+        }
+        return venvDir;
     }
-    return venvDir;
-  } finally {
-    removeTempRuntime(tempDir);
-  }
+    finally {
+        removeTempRuntime(tempDir);
+    }
 }
-
 function pythonEnvironment(root, env = process.env) {
-  const source = path.join(root, "src");
-  return Object.assign({}, env, {
-    PYTHONPATH: env.PYTHONPATH ? `${source}${path.delimiter}${env.PYTHONPATH}` : source
-  });
+    const source = node_path_1.default.join(root, "src");
+    return Object.assign({}, env, {
+        PYTHONPATH: env.PYTHONPATH ? `${source}${node_path_1.default.delimiter}${env.PYTHONPATH}` : source
+    });
 }
-
 function pythonEntrypointArgs(commandName, args) {
-  const code = PYTHON_ENTRYPOINTS[commandName];
-  if (!code) {
-    throw new Error(`unsupported Python entrypoint: ${commandName}`);
-  }
-  return ["-c", code, commandName].concat(args || []);
+    const code = PYTHON_ENTRYPOINTS[commandName];
+    if (!code) {
+        throw new Error(`unsupported Python entrypoint: ${commandName}`);
+    }
+    return ["-c", code, commandName].concat(args || []);
 }
-
 function spawnEntrypoint(venvDir, root, commandName, args) {
-  const command = venvPythonPath(venvDir);
-  const result = childProcess.spawnSync(command, pythonEntrypointArgs(commandName, args), {
-    env: pythonEnvironment(root),
-    stdio: "inherit"
-  });
-  if (result.error) {
-    throw result.error;
-  }
-  process.exit(result.status === null ? 1 : result.status);
+    const command = venvPythonPath(venvDir);
+    const result = node_child_process_1.default.spawnSync(command, pythonEntrypointArgs(commandName, args), {
+        env: pythonEnvironment(root),
+        stdio: "inherit"
+    });
+    if (result.error) {
+        throw result.error;
+    }
+    process.exit(result.status === null ? 1 : result.status);
 }
-
 function ensurePythonRuntime() {
-  const root = packageRoot();
-  const version = readPackageVersion(root);
-  const venvDir = ensureVenv(root, version);
-  return {
-    root,
-    version,
-    venvDir,
-    pythonPath: venvPythonPath(venvDir)
-  };
-}
-
-function spawnPythonModule(moduleName, args, options) {
-  const runtime = ensurePythonRuntime();
-  const provided = options || {};
-  const spawnOptions = Object.assign(
-    { cwd: runtime.root, stdio: ["pipe", "pipe", "pipe"] },
-    provided
-  );
-  spawnOptions.env = pythonEnvironment(
-    runtime.root,
-    Object.assign({}, process.env, provided.env || {})
-  );
-  return childProcess.spawn(
-    runtime.pythonPath,
-    ["-m", moduleName].concat(args || []),
-    spawnOptions
-  );
-}
-
-function runPythonEntrypoint(commandName, args) {
-  try {
     const root = packageRoot();
     const version = readPackageVersion(root);
-    if (maybePrintNodeHandledOutput(commandName, args, version)) {
-      return;
-    }
     const venvDir = ensureVenv(root, version);
-    spawnEntrypoint(venvDir, root, commandName, args);
-  } catch (error) {
-    process.stderr.write(`kagent failed to start: ${error.message}\n`);
-    process.exit(1);
-  }
+    return {
+        root,
+        version,
+        venvDir,
+        pythonPath: venvPythonPath(venvDir)
+    };
 }
-
-module.exports = {
-  ensurePythonRuntime,
-  runPythonEntrypoint,
-  spawnPythonModule,
-  _internals: {
+function spawnPythonModule(moduleName, args = [], options = {}) {
+    const runtime = ensurePythonRuntime();
+    const provided = options || {};
+    const spawnOptions = Object.assign({ cwd: runtime.root, stdio: ["pipe", "pipe", "pipe"] }, provided);
+    spawnOptions.env = pythonEnvironment(runtime.root, Object.assign({}, process.env, provided.env || {}));
+    return node_child_process_1.default.spawn(runtime.pythonPath, ["-m", moduleName].concat(args || []), spawnOptions);
+}
+function runPythonEntrypoint(commandName, args) {
+    try {
+        const root = packageRoot();
+        const version = readPackageVersion(root);
+        if (maybePrintNodeHandledOutput(commandName, args, version)) {
+            return;
+        }
+        const venvDir = ensureVenv(root, version);
+        spawnEntrypoint(venvDir, root, commandName, args);
+    }
+    catch (error) {
+        process.stderr.write(`kagent failed to start: ${errorMessage(error)}\n`);
+        process.exit(1);
+    }
+}
+exports._internals = {
     cacheRoot,
     dependencyHash,
     ensureCacheRoot,
@@ -888,5 +825,4 @@ module.exports = {
     readUpdateState,
     spawnEntrypoint,
     writeUpdateState
-  }
 };

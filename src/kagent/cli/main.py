@@ -8,18 +8,18 @@ import sys
 import warnings
 from typing import Any
 
-from kagent.cli.interactive import (
-    run_runtime_interactive as _run_runtime_interactive,
+from kagent.cli.provider import (
+    RuntimeProviderConfigError,
+    runtime_provider_config_message,
+    runtime_setup_message,
+    runtime_ui_color_enabled,
 )
-from kagent.cli.memory import configured_runtime_session_memory_path
-from kagent.cli.provider import RuntimeProviderConfigError, runtime_provider_config_message
 from kagent.cli.trace import (
     persist_runtime_cli_trace,
 )
 from kagent.cli.trace import (
     persist_runtime_cli_trace_or_raise as _persist_runtime_cli_trace_or_raise,
 )
-from kagent.cli.ui import runtime_setup_message, runtime_ui_color_enabled
 from kagent.runtime.metadata import (
     validate_runtime_metadata,
     validate_runtime_tags,
@@ -44,25 +44,6 @@ def main() -> None:
         "--runtime",
         action="store_true",
         help="Run the plan-act-observe runtime. This is the default.",
-    )
-    parser.add_argument(
-        "--interactive",
-        action="store_true",
-        help="Start the kagent terminal agent that reads goals from stdin.",
-    )
-    parser.add_argument(
-        "--interactive-json",
-        action="store_true",
-        help="Print full JSON traces in interactive runtime sessions.",
-    )
-    parser.add_argument(
-        "--session-memory",
-        default="",
-        metavar="PATH",
-        help=(
-            "Persist interactive runtime session memory to PATH. "
-            "Only valid with --runtime --interactive."
-        ),
     )
     parser.add_argument(
         "--max-iterations",
@@ -141,14 +122,13 @@ def main() -> None:
         parser.error("--max-retries is no longer supported")
     if args.max_iterations is not None and args.max_iterations < 1:
         parser.error("--max-iterations must be at least 1")
-    if args.interactive_json and not args.interactive:
-        parser.error("--interactive-json requires --interactive")
     if args.configure and args.goal is not None:
         parser.error("--configure cannot be combined with a goal")
-    if args.session_memory and not args.interactive:
-        parser.error("--session-memory requires --interactive")
-    if args.interactive and args.output:
-        parser.error("--output is not supported with --interactive")
+    if args.goal is None and not _is_introspection_command(args):
+        parser.error(
+            "goal is required unless --list-tools, --graph, --version, "
+            "or --configure is used"
+        )
     runtime_metadata, runtime_tags = _runtime_labels_from_args(
         args.metadata,
         args.tag,
@@ -172,7 +152,7 @@ def main() -> None:
         from kagent.runtime.tools import (
             registered_runtime_tool_metadata,
         )
-        from kagent.service.trace_store import persist_trace
+        from kagent.runtime.trace_store import persist_trace
 
         if args.list_tools:
             runtime_tools = registered_runtime_tool_metadata()
@@ -196,73 +176,33 @@ def main() -> None:
             )
             return
 
-        if args.interactive:
-            try:
-                session_memory_path = _session_memory_path_from_args(args)
-                provider = (
-                    _runtime_provider_from_args(
-                        args,
-                        FakeLLMProvider,
-                        build_llm_provider,
-                        LLMProviderConfig,
-                        interactive_setup=sys.stdin.isatty(),
-                        default_config_path=default_provider_config_path,
-                        save_config=save_provider_config,
-                    )
+        try:
+            provider = (
+                _runtime_provider_from_args(
+                    args,
+                    FakeLLMProvider,
+                    build_llm_provider,
+                    LLMProviderConfig,
+                    interactive_setup=sys.stdin.isatty(),
+                    default_config_path=default_provider_config_path,
+                    save_config=save_provider_config,
                 )
-                _run_runtime_interactive(
-                    provider=provider,
-                    run_runtime_agent=run_runtime_agent,
-                    max_iterations=args.max_iterations or DEFAULT_RUNTIME_MAX_ITERATIONS,
-                    fail_on_agent_failure=args.fail_on_agent_failure,
-                    full_trace_output=args.interactive_json,
-                    metadata=runtime_metadata,
-                    tags=runtime_tags,
-                    trace_dir=args.trace_dir,
-                    persist_trace=persist_trace,
-                    session_memory_path=session_memory_path,
-                )
-                return
-            except RuntimeProviderConfigError as exc:
-                _exit_runtime_provider_config_error(str(exc))
-            except ValueError as exc:
-                config_error = str(exc)
-            except OSError as exc:
-                config_error = f"could not use session memory: {exc}"
-        elif args.goal is None:
-            parser.error(
-                "goal is required unless --interactive, --list-tools, "
-                "--graph, --version, or --configure is used"
             )
-
-        else:
-            try:
-                provider = (
-                    _runtime_provider_from_args(
-                        args,
-                        FakeLLMProvider,
-                        build_llm_provider,
-                        LLMProviderConfig,
-                        interactive_setup=sys.stdin.isatty(),
-                        default_config_path=default_provider_config_path,
-                        save_config=save_provider_config,
-                    )
-                )
-                result = run_runtime_agent(
-                    args.goal,
-                    provider=provider,
-                    max_iterations=args.max_iterations or DEFAULT_RUNTIME_MAX_ITERATIONS,
-                    metadata=runtime_metadata,
-                    tags=runtime_tags,
-                )
-                if args.trace_dir:
-                    _persist_runtime_cli_trace_or_raise(result, args.trace_dir, persist_trace)
-            except RuntimeProviderConfigError as exc:
-                _exit_runtime_provider_config_error(str(exc))
-            except ValueError as exc:
-                config_error = str(exc)
-            except OSError as exc:
-                config_error = f"could not persist --trace-dir trace: {exc}"
+            result = run_runtime_agent(
+                args.goal,
+                provider=provider,
+                max_iterations=args.max_iterations or DEFAULT_RUNTIME_MAX_ITERATIONS,
+                metadata=runtime_metadata,
+                tags=runtime_tags,
+            )
+            if args.trace_dir:
+                _persist_runtime_cli_trace_or_raise(result, args.trace_dir, persist_trace)
+        except RuntimeProviderConfigError as exc:
+            _exit_runtime_provider_config_error(str(exc))
+        except ValueError as exc:
+            config_error = str(exc)
+        except OSError as exc:
+            config_error = f"could not persist --trace-dir trace: {exc}"
     if config_error:
         parser.error(config_error)
     payload = json_ready(result)
@@ -445,9 +385,6 @@ def _apply_default_cli_mode(args: argparse.Namespace) -> None:
     if getattr(args, "configure", False):
         return
     args.runtime = True
-    if args.goal is None and not _is_introspection_command(args):
-        args.runtime = True
-        args.interactive = True
 
 
 def _is_introspection_command(args: argparse.Namespace) -> bool:
@@ -457,12 +394,6 @@ def _is_introspection_command(args: argparse.Namespace) -> bool:
         or args.version
         or getattr(args, "configure", False)
     )
-
-
-def _session_memory_path_from_args(args: argparse.Namespace) -> str:
-    if args.session_memory:
-        return args.session_memory
-    return configured_runtime_session_memory_path()
 
 
 def _runtime_labels_from_args(

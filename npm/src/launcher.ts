@@ -1,8 +1,14 @@
+/** Route one CLI invocation to update handling, Ink, or the Python entrypoint. */
 import childProcess from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 
+import {
+  readUpdateState,
+  runPythonEntrypoint,
+  writeUpdateState,
+} from "./python-runner";
 import {
   checkForUpdate,
   runUpgrade,
@@ -16,18 +22,8 @@ import {
 type Writable = Pick<NodeJS.WritableStream, "write">;
 type ReadableTTY = Pick<NodeJS.ReadStream, "isTTY">;
 
-type InkOptions = { fallback: () => void };
-
-interface PythonRunner {
-  runPythonEntrypoint(commandName: string, args: string[]): void | Promise<void>;
-  _internals: {
-    readUpdateState(env?: NodeJS.ProcessEnv): unknown;
-    writeUpdateState(state: UpdateCheckState, env?: NodeJS.ProcessEnv): void;
-  };
-}
-
 interface InkRunner {
-  runKagentInk(args: string[], options: InkOptions): void | Promise<void>;
+  runKagentInk(args: string[]): void | Promise<void>;
 }
 
 export interface LauncherDependencies {
@@ -39,7 +35,7 @@ export interface LauncherDependencies {
   checkForUpdate(options: CheckForUpdateOptions): Promise<UpdateCheckResult>;
   runUpgrade(options: RunUpgradeOptions): Promise<UpgradeResult>;
   promptUpdate(info: UpdateCheckResult): Promise<boolean>;
-  runInk(args: string[], options: InkOptions): void | Promise<void>;
+  runInk(args: string[]): void | Promise<void>;
   runPython(args: string[]): void | Promise<void>;
   restart(args: string[]): void;
   exit(code: number): void;
@@ -62,31 +58,27 @@ export async function launchKagent(
   }
 
   if (shouldRunAutomaticCheck(args, deps.env, deps.stdin)) {
-    const restarted = await runAutomaticPreflight(args, currentVersion, deps);
+    const restarted = await runAutomaticPreflight(currentVersion, deps);
     if (restarted) {
       return;
     }
   }
 
-  const pythonArgs = classicArgs(args);
-  if (shouldRunInk(args, deps.env, deps.stdin)) {
-    await deps.runInk(args, {
-      fallback: () => { void deps.runPython(pythonArgs); },
-    });
+  if (shouldRunInk(args, deps.stdin)) {
+    await deps.runInk(args);
     return;
   }
-  await deps.runPython(pythonArgs);
+  await deps.runPython(args);
 }
 
 function createDefaultDependencies(): LauncherDependencies {
   const root = packageRoot();
-  const runner = require("./python-runner") as PythonRunner;
   const ink = require("./ink-runner") as InkRunner;
   const env = process.env;
   const managerDeps = {
-    readState: async () => runner._internals.readUpdateState(env) as UpdateCheckState,
+    readState: async () => readUpdateState<UpdateCheckState>(env),
     writeState: async (state: UpdateCheckState) => {
-      runner._internals.writeUpdateState(state, env);
+      writeUpdateState(state, env);
     },
     runInstall: async (argv: readonly string[]) => {
       runChecked("npm", argv, root, env);
@@ -110,15 +102,14 @@ function createDefaultDependencies(): LauncherDependencies {
       deps: managerDeps,
     }),
     promptUpdate: (info) => promptUpdate(info, process.stdin, process.stderr),
-    runInk: (launchArgs, options) => ink.runKagentInk(launchArgs, options),
-    runPython: (launchArgs) => runner.runPythonEntrypoint("kagent", launchArgs),
+    runInk: (launchArgs) => ink.runKagentInk(launchArgs),
+    runPython: (launchArgs) => runPythonEntrypoint("kagent", launchArgs),
     restart: (launchArgs) => restartEntrypoint(launchArgs, env),
     exit: (code) => { process.exitCode = code; },
   };
 }
 
 async function runAutomaticPreflight(
-  args: string[],
   currentVersion: string,
   deps: LauncherDependencies,
 ): Promise<boolean> {
@@ -150,7 +141,7 @@ async function runAutomaticPreflight(
     );
     return false;
   }
-  deps.restart(args);
+  deps.restart([]);
   return true;
 }
 
@@ -202,17 +193,16 @@ function shouldRunAutomaticCheck(
   env: NodeJS.ProcessEnv,
   stdin: ReadableTTY,
 ): boolean {
-  return Boolean(stdin.isTTY) &&
-    !envFlagEnabled(env.KAGENT_NO_SELF_UPDATE) &&
-    (args.length === 0 || (args.length === 1 && args[0] === "--classic"));
+  return args.length === 0 &&
+    Boolean(stdin.isTTY) &&
+    !envFlagEnabled(env.KAGENT_NO_SELF_UPDATE);
 }
 
 function shouldRunInk(
   args: string[],
-  env: NodeJS.ProcessEnv,
   stdin: ReadableTTY,
 ): boolean {
-  return args.length === 0 && !env.KAGENT_CLASSIC_UI && Boolean(stdin.isTTY);
+  return args.length === 0 && Boolean(stdin.isTTY);
 }
 
 function envFlagEnabled(value: string | undefined): boolean {
@@ -228,10 +218,6 @@ function isUpdateCheckCommand(args: string[]): boolean {
 
 function isUpgradeCommand(args: string[]): boolean {
   return args.length === 1 && args[0] === "upgrade";
-}
-
-function classicArgs(args: string[]): string[] {
-  return args.filter((arg) => arg !== "--classic");
 }
 
 function packageRoot(): string {

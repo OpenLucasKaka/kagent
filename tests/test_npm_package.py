@@ -23,16 +23,17 @@ def test_npm_pack_excludes_typescript_sources_and_test_modules():
 
     assert not any(path.startswith("npm/src/") for path in files)
     assert not any(".test." in path for path in files)
+    assert not any(".egg-info/" in path for path in files)
 
 
 def test_npm_package_declares_daily_use_bins():
     package_json = json.loads(Path("package.json").read_text(encoding="utf-8"))
+    package_lock = json.loads(Path("package-lock.json").read_text(encoding="utf-8"))
 
     assert package_json["name"] == "@openlucaskaka/kagent"
-    assert package_json["bin"] == {
-        "kagent": "npm/bin/kagent.js",
-        "kagent-serve": "npm/bin/kagent-serve.js",
-    }
+    assert package_json["bin"] == {"kagent": "npm/bin/kagent.js"}
+    assert package_lock["packages"][""]["bin"] == {"kagent": "npm/bin/kagent.js"}
+    assert "kagent-" + "serve.js" not in package_json["scripts"]["check"]
 
 
 def test_npm_and_python_package_versions_match():
@@ -40,9 +41,9 @@ def test_npm_and_python_package_versions_match():
     package_lock = json.loads(Path("package-lock.json").read_text(encoding="utf-8"))
     pyproject = Path("pyproject.toml").read_text(encoding="utf-8")
 
-    assert package_json["version"] == "0.1.10"
-    assert package_lock["version"] == "0.1.10"
-    assert package_lock["packages"][""]["version"] == "0.1.10"
+    assert package_json["version"] == "0.1.11"
+    assert package_lock["version"] == "0.1.11"
+    assert package_lock["packages"][""]["version"] == "0.1.11"
     assert f'version = "{package_json["version"]}"' in pyproject
 
 
@@ -50,6 +51,17 @@ def test_npm_package_exposes_standard_build_script():
     package_json = json.loads(Path("package.json").read_text(encoding="utf-8"))
 
     assert package_json["scripts"]["build"] == "npm run build:cli"
+
+
+def test_managed_python_runner_has_typed_source_and_generated_output():
+    source_path = Path("npm/src/python-runner.ts")
+
+    assert source_path.is_file()
+    source = source_path.read_text(encoding="utf-8")
+    assert "export function ensurePythonRuntime" in source
+    assert "export function spawnPythonModule" in source
+    assert "export function runPythonEntrypoint" in source
+    assert Path("npm/lib/python-runner.js").is_file()
 
 
 def test_python_package_requires_langgraph_runtime_context_support():
@@ -62,7 +74,7 @@ def test_npm_package_ships_python_runtime_sources():
     package_json = json.loads(Path("package.json").read_text(encoding="utf-8"))
 
     assert "pyproject.toml" in package_json["files"]
-    assert "src" in package_json["files"]
+    assert "src/kagent" in package_json["files"]
     assert "npm/bin" in package_json["files"]
     assert "npm/lib" in package_json["files"]
 
@@ -72,6 +84,33 @@ def test_npm_package_declares_ink_tui_dependencies():
 
     assert package_json["dependencies"]["ink"].startswith("^5.")
     assert package_json["dependencies"]["react"].startswith("^18.")
+
+
+def test_npm_source_state_does_not_depend_on_views_or_duplicate_grapheme_logic():
+    app_state = Path("npm/src/app-state.ts").read_text(encoding="utf-8")
+    provider_setup = Path("npm/src/provider-setup.ts").read_text(encoding="utf-8")
+
+    assert 'from "./ink-views"' not in app_state
+    assert 'from "./terminal-text"' in provider_setup
+    assert "new Intl.Segmenter" not in provider_setup
+
+
+def test_ink_is_the_only_interactive_launcher_and_python_has_no_prompt_toolkit():
+    launcher = Path("npm/src/launcher.ts").read_text(encoding="utf-8")
+    ink_runner = Path("npm/src/ink-runner.tsx").read_text(encoding="utf-8")
+    bin_script = Path("npm/bin/kagent.js").read_text(encoding="utf-8")
+    pyproject = Path("pyproject.toml").read_text(encoding="utf-8")
+    lockfile = Path("uv.lock").read_text(encoding="utf-8")
+
+    combined_launcher = launcher + ink_runner
+    assert "KAGENT_CLASSIC_UI" not in combined_launcher
+    assert "classicArgs" not in launcher
+    assert "--classic" not in combined_launcher
+    assert "using classic CLI" not in combined_launcher
+    assert "fallback" not in ink_runner.lower()
+    assert "launchKagent(process.argv.slice(2)).catch" in bin_script
+    assert "prompt_toolkit" not in pyproject
+    assert "prompt-toolkit" not in lockfile
 
 
 def test_npm_package_declares_typed_ink_build_pipeline():
@@ -125,7 +164,7 @@ const {
   createPromptViewport,
   createTerminalLayout,
   estimateRuntimeActivityRows,
-} = require("./npm/lib/ui-components");
+} = require("./npm/lib/terminal-layout");
 const {estimateTextRows} = require("./npm/lib/terminal-width");
 
 assert.deepEqual(createTerminalLayout(40, 24, {approval: true, commandMenu: true}), {
@@ -272,7 +311,7 @@ assert.ok(estimateTextRows(oneRowNewlineViewport.rendered, 20) <= 1);
     assert completed.returncode == 0, completed.stderr
 
 
-def test_npm_ui_components_render_with_real_ink_at_narrow_and_wide_widths():
+def test_npm_ink_views_render_with_real_ink_at_narrow_and_wide_widths():
     node = shutil.which("node")
     if node is None:
         return
@@ -281,10 +320,12 @@ def test_npm_ui_components_render_with_real_ink_at_narrow_and_wide_widths():
 const assert = require("node:assert/strict");
 const React = require("react");
 const {PassThrough} = require("node:stream");
-const ui = require("./npm/lib/ui-components");
+const {createInkViews} = require("./npm/lib/ink-views");
+const terminal = require("./npm/lib/terminal-layout");
 
 async function renderAt(columns) {
   const Ink = await import("ink");
+  const ui = createInkViews({React, Box: Ink.Box, Text: Ink.Text});
   const output = [];
   const stdout = new PassThrough();
   stdout.columns = columns;
@@ -303,7 +344,7 @@ async function renderAt(columns) {
     expanded: false,
     timeline: [],
   };
-  const layout = ui.createTerminalLayout(columns, 24, {
+  const layout = terminal.createTerminalLayout(columns, 24, {
     approval: true,
     commandMenu: true,
     activity,
@@ -479,7 +520,7 @@ main().catch((error) => {
 
 def test_npm_ink_runtime_keeps_one_session_and_hides_internal_tool_names():
     app = Path("npm/src/App.tsx").read_text(encoding="utf-8")
-    ui = Path("npm/src/ui-components.tsx").read_text(encoding="utf-8")
+    ui = Path("npm/src/ink-views.tsx").read_text(encoding="utf-8")
     client = Path("npm/src/runtime-client.ts").read_text(encoding="utf-8")
 
     assert "createRuntimeSessionClient" in app
@@ -696,21 +737,23 @@ def test_npm_ink_app_uses_raw_terminal_input_and_cooperative_ctrl_c():
         return
 
     app = Path("npm/src/App.tsx").read_text(encoding="utf-8")
+    interaction = Path("npm/src/interaction.ts").read_text(encoding="utf-8")
     runner = Path("npm/src/ink-runner.tsx").read_text(encoding="utf-8")
 
     assert "Ink.useStdin()" in app
     assert "createTerminalInputBridge" in app
     assert "Ink.useInput" not in app
-    assert 'key.name === "backspace"' in app
-    assert 'key.name === "delete"' in app
-    assert 'key.name === "home"' in app
-    assert 'key.name === "end"' in app
-    assert 'key.name === "pageup"' in app
-    assert 'key.name === "pagedown"' in app
-    assert 'key.shift || key.meta || key.sequence === "\\n"' in app
+    assert "reduceInteraction" in app
+    assert 'keyName === "backspace"' in interaction
+    assert 'keyName === "delete"' in interaction
+    assert 'keyName === "home"' in interaction
+    assert 'keyName === "end"' in interaction
+    assert 'keyName === "pageup"' in interaction
+    assert 'keyName === "pagedown"' in interaction
+    assert 'key.shift || key.meta || key.sequence === "\\n"' in interaction
     assert "runtime.steer" in app
-    assert 'status === "thinking" && key.name === "escape"' in app
-    assert 'key.ctrl && key.name === "o"' in app
+    assert 'state.status === "thinking" && keyName === "escape"' in interaction
+    assert 'key.ctrl && keyName === "o"' in interaction
     assert "[React, transcript.nextId]" in app
     assert "showError(errorMessage(error));\n      showError(errorMessage(error));" not in app
     assert "exitOnCtrlC: false" in runner
@@ -1407,11 +1450,6 @@ assert.equal(state.status, "idle");
 assert.equal(state.setup.stage, "provider");
 assert.equal(state.commandCatalog[0].command, "/status");
 
-state = appRuntimeReducer(state, {
-  type: "setup_action",
-  action: {type: "next"},
-});
-assert.equal(state.setup.stage, "base_url");
 state = appRuntimeReducer(state, {
   type: "runtime_event",
   channel: "provider",
@@ -2815,13 +2853,12 @@ main().catch((error) => {
 
 
 def test_npm_bin_scripts_are_executable_node_wrappers():
-    for script in (Path("npm/bin/kagent.js"), Path("npm/bin/kagent-serve.js")):
-        text = script.read_text(encoding="utf-8")
-        assert text.startswith("#!/usr/bin/env node\n")
-    assert "launchKagent" in Path("npm/bin/kagent.js").read_text(encoding="utf-8")
-    assert "runPythonEntrypoint" in Path("npm/bin/kagent-serve.js").read_text(
-        encoding="utf-8"
-    )
+    script = Path("npm/bin/kagent.js")
+    text = script.read_text(encoding="utf-8")
+
+    assert text.startswith("#!/usr/bin/env node\n")
+    assert "launchKagent" in text
+    assert not Path("npm/bin/kagent-" + "serve.js").exists()
 
 
 def test_npm_kagent_bin_is_a_thin_launcher_wrapper():
@@ -2831,6 +2868,63 @@ def test_npm_kagent_bin_is_a_thin_launcher_wrapper():
     assert "launchKagent(process.argv.slice(2))" in text
     assert "runKagentInk" not in text
     assert "runPythonEntrypoint" not in text
+
+
+def test_npm_kagent_bin_reports_rejections_as_one_stderr_line(tmp_path):
+    node = shutil.which("node")
+    if node is None:
+        return
+
+    bin_dir = tmp_path / "npm" / "bin"
+    lib_dir = tmp_path / "npm" / "lib"
+    bin_dir.mkdir(parents=True)
+    lib_dir.mkdir(parents=True)
+    (bin_dir / "kagent.js").write_text(
+        Path("npm/bin/kagent.js").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (lib_dir / "launcher.js").write_text(
+        Path("npm/lib/launcher.js").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (lib_dir / "ink-runner.js").write_text(
+        "exports.runKagentInk = async () => { "
+        'throw new Error("kagent: terminal UI unavailable: react missing"); };\n',
+        encoding="utf-8",
+    )
+    (lib_dir / "python-runner.js").write_text(
+        "exports.runPythonEntrypoint = async () => {};\n"
+        "exports._internals = { readUpdateState() {}, writeUpdateState() {} };\n",
+        encoding="utf-8",
+    )
+    (lib_dir / "update-manager.js").write_text(
+        "exports.checkForUpdate = async () => { throw new Error('unexpected update check'); };\n"
+        "exports.runUpgrade = async () => { throw new Error('unexpected upgrade'); };\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "package.json").write_text(
+        '{"name":"kagent-bin-test","version":"0.0.0"}\n',
+        encoding="utf-8",
+    )
+    script = """
+const binPath = process.argv[1];
+Object.defineProperty(process.stdin, "isTTY", {value: true});
+process.argv = [process.execPath, binPath];
+require(binPath);
+"""
+
+    completed = subprocess.run(
+        [node, "-e", script, str(bin_dir / "kagent.js")],
+        check=False,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "KAGENT_NO_SELF_UPDATE": "1"},
+    )
+
+    assert completed.returncode == 1
+    assert completed.stdout == ""
+    assert completed.stderr == "kagent: terminal UI unavailable: react missing\n"
+    assert completed.stderr.count("kagent: terminal UI unavailable:") == 1
 
 
 def test_npm_ink_runner_uses_built_ink_app():
@@ -3622,9 +3716,24 @@ def test_npm_wrapper_javascript_syntax_is_valid_when_node_is_available():
 
     for script in (
         "npm/bin/kagent.js",
-        "npm/bin/kagent-serve.js",
         "npm/lib/ink-runner.js",
         "npm/lib/launcher.js",
         "npm/lib/python-runner.js",
     ):
         subprocess.run([node, "--check", script], check=True)
+
+
+def test_node_source_direction_keeps_effects_and_child_transport_at_adapters():
+    app = Path("npm/src/App.tsx").read_text(encoding="utf-8")
+    runtime_client = Path("npm/src/runtime-client.ts").read_text(encoding="utf-8")
+    state = Path("npm/src/app-state.ts").read_text(encoding="utf-8")
+
+    assert "function applyInteractionEffect(" in app
+    assert 'from "./ink-views"' not in state
+    assert 'from "./python-runner"' in runtime_client
+    for path in Path("npm/src").glob("*.ts*"):
+        source = path.read_text(encoding="utf-8")
+        if path.name != "App.tsx":
+            assert "function applyInteractionEffect(" not in source
+        if path.name not in {"python-runner.ts", "runtime-client.ts"}:
+            assert "spawnPythonModule" not in source

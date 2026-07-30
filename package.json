@@ -1,16 +1,15 @@
 {
   "name": "@openlucaskaka/kagent",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "description": "Codex-style LangGraph agent runtime for internal non-coding workflows.",
   "license": "UNLICENSED",
   "bin": {
-    "kagent": "npm/bin/kagent.js",
-    "kagent-serve": "npm/bin/kagent-serve.js"
+    "kagent": "npm/bin/kagent.js"
   },
   "files": [
     "README.md",
     "pyproject.toml",
-    "src",
+    "src/kagent",
     "npm/bin",
     "npm/lib"
   ],
@@ -34,6 +33,6 @@
     "build": "npm run build:cli",
     "build:cli": "tsc -p tsconfig.json",
     "test:cli": "npm run build:cli && node --test npm/lib/*.test.js",
-    "check": "npm run build:cli && node --test npm/lib/*.test.js && node --check npm/bin/kagent.js && node --check npm/bin/kagent-serve.js && node --check npm/lib/ink-runner.js && node --check npm/lib/python-runner.js"
+    "check": "npm run build:cli && node --test npm/lib/*.test.js && node --check npm/bin/kagent.js && node --check npm/lib/ink-runner.js && node --check npm/lib/python-runner.js"
   }
 }

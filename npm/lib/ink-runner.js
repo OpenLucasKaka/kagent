@@ -1,8 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.createCursorSynchronizedStdout = createCursorSynchronizedStdout;
-exports.shouldRunInkTui = shouldRunInkTui;
 exports.runKagentInk = runKagentInk;
+/** Bind React and Ink once, then mount the terminal application. */
 const App_1 = require("./App");
 const dynamicImport = new Function("specifier", "return import(specifier)");
 function createCursorSynchronizedStdout(target) {
@@ -40,22 +40,10 @@ function createCursorSynchronizedStdout(target) {
     });
     return { cursor, stdout };
 }
-function shouldRunInkTui(args, stdin) {
-    if (process.env.KAGENT_CLASSIC_UI) {
-        return false;
-    }
-    if (args.includes("--classic")) {
-        return false;
-    }
-    if (args.length > 0) {
-        return false;
-    }
-    return Boolean(stdin && stdin.isTTY);
-}
-async function runKagentInk(_args, options = {}) {
+async function runKagentInkWithImport(importModule) {
     try {
-        const React = (await dynamicImport("react"));
-        const Ink = (await dynamicImport("ink"));
+        const React = (await importModule("react"));
+        const Ink = (await importModule("ink"));
         const synchronized = process.stdout.isTTY
             ? createCursorSynchronizedStdout(process.stdout)
             : {
@@ -73,19 +61,19 @@ async function runKagentInk(_args, options = {}) {
         });
     }
     catch (error) {
-        if (typeof options.fallback === "function") {
-            process.stderr.write(`kagent: terminal UI unavailable: ${errorMessage(error)}; using classic CLI\n`);
-            options.fallback();
-            return;
-        }
-        throw error;
+        throw new Error(`kagent: terminal UI unavailable: ${errorMessage(error)}`, {
+            cause: error,
+        });
     }
+}
+async function runKagentInk(_args) {
+    await runKagentInkWithImport(dynamicImport);
 }
 function errorMessage(error) {
     return error instanceof Error ? error.message : String(error);
 }
 module.exports = {
+    _internals: { runKagentInkWithImport },
     createCursorSynchronizedStdout,
     runKagentInk,
-    shouldRunInkTui,
 };

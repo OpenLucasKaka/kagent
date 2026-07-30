@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from kagent.runtime import checkpoint_storage, patch_checkpoints
+from kagent.runtime import patch_checkpoints
 from kagent.runtime.file_transaction import capture_text_states
 from kagent.runtime.patch_checkpoints import (
     PatchCheckpointStore,
@@ -110,9 +110,9 @@ def test_patch_checkpoint_store_rejects_manifest_path_escape(tmp_path):
     envelope = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest = envelope["manifest"]
     manifest["entries"][0]["path"] = "../outside.md"
-    key = checkpoint_storage.load_or_create_signing_key(tmp_path / "state")
+    key = patch_checkpoints.load_or_create_signing_key(tmp_path / "state")
     manifest_path.write_text(
-        json.dumps(checkpoint_storage.signed_manifest_payload(manifest, key)),
+        json.dumps(patch_checkpoints.signed_manifest_payload(manifest, key)),
         encoding="utf-8",
     )
 
@@ -246,9 +246,9 @@ def test_patch_checkpoint_store_rejects_joint_manifest_and_blob_tampering(tmp_pa
     before_blob.write_text("forged\n", encoding="utf-8")
     manifest_path = checkpoint_directory / "manifest.json"
     envelope = json.loads(manifest_path.read_text(encoding="utf-8"))
-    envelope["manifest"]["entries"][0]["before"]["sha256"] = (
-        patch_checkpoints.hashlib.sha256(b"forged\n").hexdigest()
-    )
+    envelope["manifest"]["entries"][0]["before"]["sha256"] = patch_checkpoints.hashlib.sha256(
+        b"forged\n"
+    ).hexdigest()
     manifest_path.write_text(json.dumps(envelope), encoding="utf-8")
 
     with pytest.raises(ValueError, match="checkpoint manifest integrity check failed"):

@@ -1,7 +1,6 @@
 import {
   createProviderSetupState,
   providerSetupReducer,
-  type ProviderSetupAction,
   type ProviderSetupState,
 } from "./provider-setup";
 import type { RuntimeClientEvent } from "./runtime-client";
@@ -23,7 +22,14 @@ import {
   toggleRuntimeActivity,
   type RuntimeActivityState,
 } from "./activity";
-import type { AgentStatus } from "./ui-components";
+
+export type AgentStatus =
+  | "starting"
+  | "idle"
+  | "thinking"
+  | "cancelling"
+  | "approval"
+  | "error";
 
 export type AppRuntimeState = {
   transcript: TranscriptState;
@@ -41,7 +47,6 @@ export type RuntimeEventChannel = "lifecycle" | "provider" | "command" | "run";
 export type AppRuntimeAction =
   | { type: "runtime_event"; channel: RuntimeEventChannel; event: RuntimeClientEvent }
   | { type: "submit"; text: string; command: boolean }
-  | { type: "setup_action"; action: ProviderSetupAction }
   | { type: "approval_response"; approved: boolean }
   | { type: "cancel_requested"; label: string }
   | { type: "activity_toggle" }
@@ -78,11 +83,6 @@ export function appRuntimeReducer(
         ? state.activity
         : activityFor(null, "Preparing your request"),
     };
-  }
-  if (action.type === "setup_action") {
-    return state.setup
-      ? { ...state, setup: providerSetupReducer(state.setup, action.action) }
-      : state;
   }
   if (action.type === "approval_response") {
     return {

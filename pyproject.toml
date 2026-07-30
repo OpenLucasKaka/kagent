@@ -4,13 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kagent"
-version = "0.1.10"
+version = "0.1.11"
 description = "A bounded kagent built with LangGraph."
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = [
     "langgraph>=0.6.11,<0.7",
-    "prompt_toolkit>=3.0,<4",
 ]
 
 [project.optional-dependencies]
@@ -23,12 +22,9 @@ dev = [
 
 [project.scripts]
 kagent = "kagent.cli:main"
-kagent-doctor = "kagent.ops.doctor:main"
 kagent-metrics = "kagent.ops.metrics:main"
-kagent-release-evidence = "kagent.ops.release_evidence:main"
 kagent-release-manifest = "kagent.ops.release_manifest:main"
-kagent-serve = "kagent.service:main"
-kagent-trace-prune = "kagent.service.trace_store:main"
+kagent-trace-prune = "kagent.runtime.trace_store:main"
 kagent-trace-replay = "kagent.ops.trace_replay:main"
 
 [tool.setuptools.packages.find]

@@ -77,3 +77,30 @@ const inkRunner = __importStar(require("./ink-runner"));
         "frame-3",
     ]);
 });
+(0, node_test_1.default)("wraps React import failures as concise terminal UI errors", async () => {
+    const runWithImport = inkRunner._internals?.runKagentInkWithImport;
+    strict_1.default.equal(typeof runWithImport, "function");
+    if (!runWithImport) {
+        return;
+    }
+    await strict_1.default.rejects(runWithImport(async () => { throw new Error("react missing"); }), (error) => {
+        strict_1.default.equal(error instanceof Error ? error.message : String(error), "kagent: terminal UI unavailable: react missing");
+        return true;
+    });
+});
+(0, node_test_1.default)("wraps Ink render failures as concise terminal UI errors", async () => {
+    const runWithImport = inkRunner._internals?.runKagentInkWithImport;
+    strict_1.default.equal(typeof runWithImport, "function");
+    if (!runWithImport) {
+        return;
+    }
+    await strict_1.default.rejects(runWithImport(async (specifier) => {
+        if (specifier === "react") {
+            return { createElement: () => ({}) };
+        }
+        return { render: () => { throw new Error("render failed"); } };
+    }), (error) => {
+        strict_1.default.equal(error instanceof Error ? error.message : String(error), "kagent: terminal UI unavailable: render failed");
+        return true;
+    });
+});

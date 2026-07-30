@@ -4,7 +4,6 @@ import copy
 import json
 import time
 from typing import Any, Dict, List
-from uuid import uuid4
 
 from kagent.runtime.checkpoint_state import (
     RuntimeGraphContext,
@@ -12,16 +11,17 @@ from kagent.runtime.checkpoint_state import (
     append_graph_phase,
     checkpoint_plan_projection,
     checkpoint_safe_value,
+    ensure_checkpoint_handoff,
     timing_fields,
     utc_timestamp,
 )
+from kagent.runtime.plan import AgentObservation, parse_agent_plan
 from kagent.runtime.policy import RuntimePolicy
 from kagent.runtime.presentation import (
     project_runtime_presentation,
     project_runtime_start_presentation,
 )
 from kagent.runtime.tools import default_runtime_tools, execute_runtime_tool
-from kagent.runtime.types import AgentObservation, parse_agent_plan
 
 
 def route_after_planner(state: RuntimeGraphState) -> str:
@@ -62,14 +62,12 @@ def _planner_plan_for_action(
     planner = state.get("initial_planner")
     if not isinstance(planner, dict) or planner.get("status") != "ok":
         return None, "planner checkpoint is missing plan state"
-    run_id = str(state.get("run_id", ""))
-    cache_entry = (context.get("planner_plan_cache") or {}).get(run_id)
-    if (
-        isinstance(cache_entry, dict)
-        and cache_entry.get("token") == planner.get("plan_cache_token")
-        and isinstance(cache_entry.get("plan"), dict)
-    ):
-        return copy.deepcopy(cache_entry["plan"]), ""
+    handoff = ensure_checkpoint_handoff(context)
+    original_plan = handoff.read_planned(
+        str(planner.get("plan_cache_token", ""))
+    )
+    if original_plan is not None:
+        return original_plan, ""
     plan = planner.get("plan")
     if planner.get("plan_redacted"):
         return None, (
@@ -86,21 +84,7 @@ def _ensure_runtime_tools(context: RuntimeGraphContext) -> None:
         return
     context["tools"] = default_runtime_tools(
         runtime_workspace_dir=context.get("runtime_workspace_dir", ""),
-        redis_url=context.get("redis_url", ""),
-        milvus_url=context.get("milvus_url", ""),
-        embedding_base_url=context.get("embedding_base_url", ""),
-        embedding_api_key=context.get("embedding_api_key", ""),
-        embedding_model=context.get("embedding_model", ""),
-        embedding_timeout_seconds=context.get("embedding_timeout_seconds", 30.0),
-        embedding_max_retries=context.get("embedding_max_retries", 2),
-        embedding_retry_backoff_seconds=context.get(
-            "embedding_retry_backoff_seconds",
-            0.25,
-        ),
-        external_backend_timeout_seconds=context.get(
-            "external_backend_timeout_seconds",
-            2.0,
-        ),
+        runtime_skills_dir=context.get("runtime_skills_dir", ""),
     )
 
 
@@ -114,7 +98,7 @@ def prepare_action_graph_node(
     _ensure_runtime_tools(context)
     if context.get("hooks"):
         return {
-            "initial_action_prepared": {"status": "legacy"},
+            "initial_action_prepared": {"status": "runtime_loop_fallback"},
             "graph_phases": append_graph_phase(
                 state.get("graph_phases"),
                 "prepare_action",
@@ -144,7 +128,7 @@ def prepare_action_graph_node(
     plan = parse_agent_plan(json.dumps(plan_payload, ensure_ascii=False))
     if len(plan.actions) != 1 or plan.actions[0].depends_on:
         return {
-            "initial_action_prepared": {"status": "legacy"},
+            "initial_action_prepared": {"status": "runtime_loop_fallback"},
             "graph_phases": append_graph_phase(
                 state.get("graph_phases"),
                 "prepare_action",
@@ -156,7 +140,7 @@ def prepare_action_graph_node(
     cancellation_token = context.get("cancellation_token")
     if cancellation_token is not None and cancellation_token.is_cancelled():
         return {
-            "initial_action_prepared": {"status": "legacy"},
+            "initial_action_prepared": {"status": "runtime_loop_fallback"},
             "graph_phases": append_graph_phase(
                 state.get("graph_phases"),
                 "prepare_action",
@@ -167,7 +151,7 @@ def prepare_action_graph_node(
     steering_buffer = context.get("steering_buffer")
     if steering_buffer is not None and steering_buffer.pending():
         return {
-            "initial_action_prepared": {"status": "legacy"},
+            "initial_action_prepared": {"status": "runtime_loop_fallback"},
             "graph_phases": append_graph_phase(
                 state.get("graph_phases"),
                 "prepare_action",
@@ -182,7 +166,7 @@ def prepare_action_graph_node(
     decision = active_policy.authorize(action.tool, resolved_input)
     if decision.status != "allowed":
         return {
-            "initial_action_prepared": {"status": "legacy"},
+            "initial_action_prepared": {"status": "runtime_loop_fallback"},
             "graph_phases": append_graph_phase(
                 state.get("graph_phases"),
                 "prepare_action",
@@ -215,13 +199,11 @@ def prepare_action_graph_node(
     )
     projected_input, input_redacted = checkpoint_plan_projection(resolved_input)
     projected_action, action_redacted = checkpoint_plan_projection(action.to_dict())
-    cache_token = str(uuid4())
-    prepared_cache = context.setdefault("prepared_action_cache", {})
-    prepared_cache[str(state.get("run_id", ""))] = {
-        "token": cache_token,
-        "action": action.to_dict(),
-        "input": resolved_input,
-    }
+    original_action = {**action.to_dict(), "input": resolved_input}
+    cache_token = ensure_checkpoint_handoff(context).prepare_action(
+        str((state.get("initial_planner") or {}).get("plan_cache_token", "")),
+        original_action,
+    )
     return {
         "initial_events": [*(state.get("initial_events") or []), policy_event],
         "initial_progress_events": progress_events,
@@ -249,18 +231,17 @@ def mark_action_graph_node(
     started_at = utc_timestamp()
     started_timer = time.perf_counter()
     context: RuntimeGraphContext = runtime.context or {}
-    run_id = str(state.get("run_id", ""))
     prepared = state.get("initial_action_prepared") or {}
     cancellation_token = context.get("cancellation_token")
     steering_buffer = context.get("steering_buffer")
     if (
         cancellation_token is not None and cancellation_token.is_cancelled()
     ) or (steering_buffer is not None and steering_buffer.pending()):
-        prepared_cache = context.get("prepared_action_cache")
-        if isinstance(prepared_cache, dict):
-            prepared_cache.pop(run_id, None)
+        ensure_checkpoint_handoff(context).discard_prepared(
+            str(prepared.get("cache_token", ""))
+        )
         return {
-            "initial_action_phase": {"status": "legacy"},
+            "initial_action_phase": {"status": "runtime_loop_fallback"},
             "graph_phases": append_graph_phase(
                 state.get("graph_phases"),
                 "mark_action_executing",
@@ -268,16 +249,14 @@ def mark_action_graph_node(
                 started_timer,
             ),
         }
-    cache_entry = (context.get("prepared_action_cache") or {}).get(run_id)
-    if not (
-        isinstance(cache_entry, dict)
-        and cache_entry.get("token") == prepared.get("cache_token")
-        and isinstance(cache_entry.get("action"), dict)
-        and isinstance(cache_entry.get("input"), dict)
-    ):
+    execution_token = ensure_checkpoint_handoff(context).mark_executing(
+        str(prepared.get("cache_token", ""))
+    )
+    prepared_action = prepared.get("action") or {}
+    if not execution_token:
         outcome = _failed_initial_action_outcome(
-            action_id=str((prepared.get("action") or {}).get("id", "")),
-            tool=str((prepared.get("action") or {}).get("tool", "")),
+            action_id=str(prepared_action.get("id", "")),
+            tool=str(prepared_action.get("tool", "")),
             error_code="planner_checkpoint_sensitive_input",
             error="prepared action input is unavailable",
             started_at=started_at,
@@ -307,19 +286,11 @@ def mark_action_graph_node(
                 started_timer,
             ),
         }
-    execution_token = str(uuid4())
-    executing_cache = context.setdefault("executing_action_cache", {})
-    executing_cache[run_id] = {
-        "token": execution_token,
-        "action": copy.deepcopy(cache_entry["action"]),
-        "input": copy.deepcopy(cache_entry["input"]),
-    }
-    context["prepared_action_cache"].pop(run_id, None)
     return {
         "initial_action_phase": {
             "status": "executing",
-            "action_id": str(cache_entry["action"].get("id", "")),
-            "tool": str(cache_entry["action"].get("tool", "")),
+            "action_id": str(prepared_action.get("id", "")),
+            "tool": str(prepared_action.get("tool", "")),
             "execution_token": execution_token,
         },
         "graph_phases": append_graph_phase(
@@ -338,15 +309,11 @@ def execute_action_graph_node(
     started_at = utc_timestamp()
     started_timer = time.perf_counter()
     context: RuntimeGraphContext = runtime.context or {}
-    run_id = str(state.get("run_id", ""))
     phase = state.get("initial_action_phase") or {}
-    cache_entry = (context.get("executing_action_cache") or {}).get(run_id)
-    if not (
-        isinstance(cache_entry, dict)
-        and cache_entry.get("token") == phase.get("execution_token")
-        and isinstance(cache_entry.get("action"), dict)
-        and isinstance(cache_entry.get("input"), dict)
-    ):
+    action = ensure_checkpoint_handoff(context).consume_executing(
+        str(phase.get("execution_token", ""))
+    )
+    if not isinstance(action, dict) or not isinstance(action.get("input"), dict):
         outcome = _failed_initial_action_outcome(
             action_id=str(phase.get("action_id", "")),
             tool=str(phase.get("tool", "")),
@@ -400,9 +367,8 @@ def execute_action_graph_node(
     if (
         cancellation_token is not None and cancellation_token.is_cancelled()
     ) or (steering_buffer is not None and steering_buffer.pending()):
-        context["executing_action_cache"].pop(run_id, None)
         return {
-            "initial_action_phase": {"status": "legacy"},
+            "initial_action_phase": {"status": "runtime_loop_fallback"},
             "graph_phases": append_graph_phase(
                 state.get("graph_phases"),
                 "execute_action",
@@ -410,16 +376,11 @@ def execute_action_graph_node(
                 started_timer,
             ),
         }
-    context["executing_action_cache"].pop(run_id, None)
-    planner_cache = context.get("planner_plan_cache")
-    if isinstance(planner_cache, dict):
-        planner_cache.pop(run_id, None)
-    action = cache_entry["action"]
     action_id = str(action.get("id", ""))
     tool_name = str(action.get("tool", ""))
     start_presentation = project_runtime_start_presentation(
         tool_name,
-        cache_entry["input"],
+        action["input"],
     )
     progress_events, sink_failures = _append_checkpoint_progress(
         state,
@@ -437,7 +398,7 @@ def execute_action_graph_node(
     observation = execute_runtime_tool(
         context.get("tools") or {},
         tool_name,
-        cache_entry["input"],
+        action["input"],
         action_id=action_id,
     )
     executor_event = {

@@ -6,6 +6,7 @@ exports.selectedProvider = selectedProvider;
 exports.providerConfiguration = providerConfiguration;
 exports.maskSecret = maskSecret;
 exports.isInputStage = isInputStage;
+const terminal_text_1 = require("./terminal-text");
 function createProviderSetupState(options) {
     if (options.length === 0) {
         throw new Error("runtime did not provide any model providers");
@@ -61,7 +62,7 @@ function providerConfiguration(state) {
     };
 }
 function maskSecret(value) {
-    return splitGraphemes(value).map(() => "•").join("");
+    return (0, terminal_text_1.splitGraphemes)(value).map(() => "•").join("");
 }
 function isInputStage(stage) {
     return stage === "base_url" || stage === "model" || stage === "api_key";
@@ -131,9 +132,5 @@ function previousStage(state) {
     return state;
 }
 function editorFor(value) {
-    return { value, cursor: splitGraphemes(value).length };
-}
-function splitGraphemes(value) {
-    const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-    return Array.from(segmenter.segment(value), ({ segment }) => segment);
+    return { value, cursor: (0, terminal_text_1.splitGraphemes)(value).length };
 }

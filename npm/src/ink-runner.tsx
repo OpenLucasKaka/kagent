@@ -1,12 +1,9 @@
+/** Bind React and Ink once, then mount the terminal application. */
 import {
   KagentInkApp,
   type TerminalCursorController,
 } from "./App";
-import type { PromptTerminalCursorControl } from "./ui-components";
-
-type FallbackOptions = {
-  fallback?: () => void;
-};
+import type { PromptTerminalCursorControl } from "./terminal-layout";
 
 type DynamicImport = (specifier: string) => Promise<unknown>;
 
@@ -53,23 +50,10 @@ export function createCursorSynchronizedStdout(
   return { cursor, stdout };
 }
 
-export function shouldRunInkTui(args: string[], stdin: NodeJS.ReadStream): boolean {
-  if (process.env.KAGENT_CLASSIC_UI) {
-    return false;
-  }
-  if (args.includes("--classic")) {
-    return false;
-  }
-  if (args.length > 0) {
-    return false;
-  }
-  return Boolean(stdin && stdin.isTTY);
-}
-
-export async function runKagentInk(_args: string[], options: FallbackOptions = {}): Promise<void> {
+async function runKagentInkWithImport(importModule: DynamicImport): Promise<void> {
   try {
-    const React = (await dynamicImport("react")) as typeof import("react");
-    const Ink = (await dynamicImport("ink")) as {
+    const React = (await importModule("react")) as typeof import("react");
+    const Ink = (await importModule("ink")) as {
       render: (
         element: React.ReactElement,
         options?: { exitOnCtrlC?: boolean; stdout?: NodeJS.WriteStream },
@@ -91,13 +75,14 @@ export async function runKagentInk(_args: string[], options: FallbackOptions = {
       stdout: synchronized.stdout,
     });
   } catch (error) {
-    if (typeof options.fallback === "function") {
-      process.stderr.write(`kagent: terminal UI unavailable: ${errorMessage(error)}; using classic CLI\n`);
-      options.fallback();
-      return;
-    }
-    throw error;
+    throw new Error(`kagent: terminal UI unavailable: ${errorMessage(error)}`, {
+      cause: error,
+    });
   }
+}
+
+export async function runKagentInk(_args: string[]): Promise<void> {
+  await runKagentInkWithImport(dynamicImport);
 }
 
 function errorMessage(error: unknown): string {
@@ -105,7 +90,7 @@ function errorMessage(error: unknown): string {
 }
 
 module.exports = {
+  _internals: { runKagentInkWithImport },
   createCursorSynchronizedStdout,
   runKagentInk,
-  shouldRunInkTui,
 };
