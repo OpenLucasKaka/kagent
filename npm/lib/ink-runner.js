@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.createCursorSynchronizedStdout = createCursorSynchronizedStdout;
 exports.runKagentInk = runKagentInk;
+/** Bind React and Ink once, then mount the terminal application. */
 const App_1 = require("./App");
 const dynamicImport = new Function("specifier", "return import(specifier)");
 function createCursorSynchronizedStdout(target) {

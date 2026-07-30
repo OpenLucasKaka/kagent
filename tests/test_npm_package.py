@@ -3721,3 +3721,19 @@ def test_npm_wrapper_javascript_syntax_is_valid_when_node_is_available():
         "npm/lib/python-runner.js",
     ):
         subprocess.run([node, "--check", script], check=True)
+
+
+def test_node_source_direction_keeps_effects_and_child_transport_at_adapters():
+    app = Path("npm/src/App.tsx").read_text(encoding="utf-8")
+    runtime_client = Path("npm/src/runtime-client.ts").read_text(encoding="utf-8")
+    state = Path("npm/src/app-state.ts").read_text(encoding="utf-8")
+
+    assert "function applyInteractionEffect(" in app
+    assert 'from "./ink-views"' not in state
+    assert 'from "./python-runner"' in runtime_client
+    for path in Path("npm/src").glob("*.ts*"):
+        source = path.read_text(encoding="utf-8")
+        if path.name != "App.tsx":
+            assert "function applyInteractionEffect(" not in source
+        if path.name not in {"python-runner.ts", "runtime-client.ts"}:
+            assert "spawnPythonModule" not in source

@@ -1,3 +1,7 @@
+/**
+ * Install or reuse the managed Python runtime and spawn trusted package modules.
+ * This TypeScript file is the sole authored source for the compiled runner.
+ */
 import childProcess, {
   type ChildProcessWithoutNullStreams,
   type SpawnOptions,

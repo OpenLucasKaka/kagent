@@ -9,6 +9,10 @@ exports.writeUpdateState = writeUpdateState;
 exports.ensurePythonRuntime = ensurePythonRuntime;
 exports.spawnPythonModule = spawnPythonModule;
 exports.runPythonEntrypoint = runPythonEntrypoint;
+/**
+ * Install or reuse the managed Python runtime and spawn trusted package modules.
+ * This TypeScript file is the sole authored source for the compiled runner.
+ */
 const node_child_process_1 = __importDefault(require("node:child_process"));
 const node_crypto_1 = __importDefault(require("node:crypto"));
 const node_fs_1 = __importDefault(require("node:fs"));

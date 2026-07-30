@@ -1,3 +1,7 @@
+/**
+ * Own the managed Python child and JSONL request/event lifecycle.
+ * App sees a typed session client and never touches process or framing details.
+ */
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import path from "node:path";

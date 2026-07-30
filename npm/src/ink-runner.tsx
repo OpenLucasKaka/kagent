@@ -1,3 +1,4 @@
+/** Bind React and Ink once, then mount the terminal application. */
 import {
   KagentInkApp,
   type TerminalCursorController,

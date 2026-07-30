@@ -1,3 +1,4 @@
+/** Route one CLI invocation to update handling, Ink, or the Python entrypoint. */
 import childProcess from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";

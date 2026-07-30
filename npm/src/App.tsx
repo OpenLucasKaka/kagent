@@ -1,3 +1,7 @@
+/**
+ * Adapt the pure interaction state machine to React hooks, runtime effects,
+ * terminal input, and bound Ink views. No protocol or planning rules live here.
+ */
 import type ReactNamespace from "react";
 
 import type { ApprovalChoice } from "./approval-choice";

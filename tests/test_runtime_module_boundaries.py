@@ -88,6 +88,16 @@ def test_provider_facade_and_patch_store_hide_private_implementation():
     assert violations == []
 
 
+def test_deleted_runtime_modules_and_fallback_name_do_not_return():
+    production = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in Path("src/kagent").rglob("*.py")
+    )
+    assert "kagent.runtime.types" not in production
+    assert "checkpoint_storage" not in production
+    assert '"status": "legacy"' not in production
+
+
 def test_single_action_graph_nodes_live_outside_runtime_agent_module():
     assert prepare_action_graph_node.__module__ == "kagent.runtime.action_graph"
     assert mark_action_graph_node.__module__ == "kagent.runtime.action_graph"
