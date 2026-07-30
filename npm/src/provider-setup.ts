@@ -1,5 +1,6 @@
 import type { ProviderConfiguration } from "./runtime-client";
 import type { ProviderOption } from "./protocol";
+import { splitGraphemes } from "./terminal-text";
 
 export type SetupStage = "provider" | "base_url" | "model" | "api_key" | "saving";
 
@@ -164,9 +165,4 @@ function previousStage(state: ProviderSetupState): ProviderSetupState {
 
 function editorFor(value: string): SetupEditor {
   return { value, cursor: splitGraphemes(value).length };
-}
-
-function splitGraphemes(value: string): string[] {
-  const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-  return Array.from(segmenter.segment(value), ({ segment }) => segment);
 }

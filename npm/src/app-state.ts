@@ -23,7 +23,14 @@ import {
   toggleRuntimeActivity,
   type RuntimeActivityState,
 } from "./activity";
-import type { AgentStatus } from "./ui-components";
+
+export type AgentStatus =
+  | "starting"
+  | "idle"
+  | "thinking"
+  | "cancelling"
+  | "approval"
+  | "error";
 
 export type AppRuntimeState = {
   transcript: TranscriptState;

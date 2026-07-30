@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import time
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, TypedDict
+from typing import Any, Callable, Dict, List, Protocol, TypedDict
 
 from kagent.runtime.cancellation import RuntimeCancellationToken
 from kagent.runtime.policy import RuntimePolicy
 from kagent.runtime.redaction import redact_runtime_text
 from kagent.runtime.steering import RuntimeSteeringBuffer
-from kagent.runtime.tools import RuntimeToolSpec
 
 _CHECKPOINT_SECRET_KEY_PARTS = (
     "api_key",
@@ -21,6 +20,12 @@ _CHECKPOINT_SECRET_KEY_PARTS = (
 )
 
 RuntimeEventSink = Callable[[Dict[str, Any]], None]
+
+
+class RuntimeToolSpecProtocol(Protocol):
+    """The graph context needs only the tool identity, not the registry Module."""
+
+    name: str
 
 
 class RuntimeGraphState(TypedDict, total=False):
@@ -47,7 +52,7 @@ class RuntimeGraphContext(TypedDict, total=False):
     goal: str
     provider: Any
     policy: RuntimePolicy
-    tools: Dict[str, RuntimeToolSpec]
+    tools: Dict[str, RuntimeToolSpecProtocol]
     cancellation_token: RuntimeCancellationToken
     steering_buffer: RuntimeSteeringBuffer
     event_sink: RuntimeEventSink

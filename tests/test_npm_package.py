@@ -75,6 +75,15 @@ def test_npm_package_declares_ink_tui_dependencies():
     assert package_json["dependencies"]["react"].startswith("^18.")
 
 
+def test_npm_source_state_does_not_depend_on_views_or_duplicate_grapheme_logic():
+    app_state = Path("npm/src/app-state.ts").read_text(encoding="utf-8")
+    provider_setup = Path("npm/src/provider-setup.ts").read_text(encoding="utf-8")
+
+    assert 'from "./ui-components"' not in app_state
+    assert 'from "./terminal-text"' in provider_setup
+    assert "new Intl.Segmenter" not in provider_setup
+
+
 def test_ink_is_the_only_interactive_launcher_and_python_has_no_prompt_toolkit():
     launcher = Path("npm/src/launcher.ts").read_text(encoding="utf-8")
     ink_runner = Path("npm/src/ink-runner.tsx").read_text(encoding="utf-8")

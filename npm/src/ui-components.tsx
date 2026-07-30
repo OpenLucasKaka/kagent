@@ -2,6 +2,7 @@ import type ReactNamespace from "react";
 
 import type { ApprovalChoice } from "./approval-choice";
 import type { RuntimeActivityState } from "./activity";
+import type { AgentStatus } from "./app-state";
 import type { CommandMenuState } from "./commands";
 import { splitGraphemes } from "./editor";
 import { maskSecret, selectedProvider, type ProviderSetupState } from "./provider-setup";
@@ -9,14 +10,6 @@ import type { ApprovalRequiredEvent, ProviderSnapshot } from "./protocol";
 import type { TranscriptEntry } from "./transcript";
 import { terminalGraphemeWidth, terminalSafeText } from "./terminal-text";
 import { estimateTextRows } from "./terminal-width";
-
-export type AgentStatus =
-  | "starting"
-  | "idle"
-  | "thinking"
-  | "cancelling"
-  | "approval"
-  | "error";
 
 export type TerminalLayout = {
   columns: number;

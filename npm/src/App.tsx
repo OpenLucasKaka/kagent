@@ -7,6 +7,7 @@ import {
 import {
   appRuntimeReducer,
   createAppRuntimeState,
+  type AgentStatus,
   type AppRuntimeAction,
 } from "./app-state";
 import {
@@ -62,7 +63,6 @@ import {
   TranscriptPosition,
   createPromptTerminalCursorControl,
   createTerminalLayout,
-  type AgentStatus,
   type PromptTerminalCursorControl,
 } from "./ui-components";
 

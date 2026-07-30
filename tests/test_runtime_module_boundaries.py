@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from kagent.runtime.action_graph import (
     execute_action_graph_node,
     mark_action_graph_node,
@@ -9,6 +11,14 @@ from kagent.runtime.checkpoint_state import (
     checkpoint_plan_projection,
     checkpoint_safe_value,
 )
+
+
+def test_source_ownership_keeps_checkpoint_contract_independent():
+    checkpoint_state = Path("src/kagent/runtime/checkpoint_state.py").read_text(
+        encoding="utf-8"
+    )
+
+    assert "from kagent.runtime.tools import RuntimeToolSpec" not in checkpoint_state
 
 
 def test_single_action_graph_nodes_live_outside_runtime_agent_module():
