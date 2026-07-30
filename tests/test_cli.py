@@ -656,12 +656,12 @@ def test_cli_runtime_setup_message_keeps_brand_presence():
 
 
 def test_cli_defaults_history_to_kagent_home_after_migration(monkeypatch, tmp_path):
-    import kagent.cli.memory as memory_module
     from kagent.cli.memory import default_runtime_history_path
+    from kagent.utils import paths as path_utils
 
     calls = []
     monkeypatch.setattr(
-        memory_module,
+        path_utils,
         "migrate_legacy_kagent_state",
         lambda env: calls.append(env),
         raising=False,
@@ -675,11 +675,11 @@ def test_cli_defaults_history_to_kagent_home_after_migration(monkeypatch, tmp_pa
 
 
 def test_cli_history_can_be_disabled_by_env(monkeypatch):
-    import kagent.cli.memory as memory_module
     from kagent.cli.memory import default_runtime_history_path
+    from kagent.utils import paths as path_utils
 
     monkeypatch.setattr(
-        memory_module,
+        path_utils,
         "migrate_legacy_kagent_state",
         lambda env: (_ for _ in ()).throw(AssertionError("migration called")),
         raising=False,

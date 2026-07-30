@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from kagent.utils.json_output import json_ready
-from kagent.utils.paths import kagent_state_dir, migrate_legacy_kagent_state
+from kagent.utils.paths import kagent_state_path
 
 SESSION_MEMORY_SCHEMA_VERSION = "2"
 SESSION_MEMORY_ENV_VAR = "KAGENT_SESSION_MEMORY_PATH"
@@ -92,8 +92,7 @@ def default_runtime_history_path(
     source = os.environ if env is None else env
     if HISTORY_ENV_VAR in source:
         return source[HISTORY_ENV_VAR]
-    migrate_legacy_kagent_state(source)
-    return str(kagent_state_dir(source) / "history")
+    return str(kagent_state_path("history", source))
 
 
 def clear_runtime_history(path: str) -> None:
@@ -229,29 +228,19 @@ def compact_runtime_session_memory(
     summary_lines = [_turn_summary_line(turn) for turn in old_turns]
     summary_lines = [line for line in summary_lines if line]
     merged_summary = "\n".join(
-        part
-        for part in [session_memory.summary.strip(), *summary_lines]
-        if part
+        part for part in [session_memory.summary.strip(), *summary_lines] if part
     )
     session_memory.summary = _bounded_memory_text(merged_summary, max_summary_chars)
     session_memory.facts = _dedupe_memory_lines(
         [
             *session_memory.facts,
-            *[
-                line
-                for turn in old_turns
-                for line in _fact_lines_from_turn(turn)
-            ],
+            *[line for turn in old_turns for line in _fact_lines_from_turn(turn)],
         ]
     )[-max_facts:]
     session_memory.open_items = _dedupe_memory_lines(
         [
             *session_memory.open_items,
-            *[
-                line
-                for turn in old_turns
-                for line in _open_item_lines_from_turn(turn)
-            ],
+            *[line for turn in old_turns for line in _open_item_lines_from_turn(turn)],
         ]
     )[-max_open_items:]
     return session_memory
@@ -297,11 +286,7 @@ def _redact_session_memory_turns(turns: list[dict[str, str]]) -> list[dict[str, 
 
 
 def _redact_memory_lines(lines: list[str]) -> list[str]:
-    return [
-        _redact_session_memory_text(str(line))
-        for line in lines
-        if str(line).strip()
-    ]
+    return [_redact_session_memory_text(str(line)) for line in lines if str(line).strip()]
 
 
 def _redact_session_memory_text(text: str) -> str:
@@ -352,9 +337,7 @@ def _open_item_lines_from_turn(turn: dict[str, str]) -> list[str]:
         "阻塞",
     )
     if assistant and any(word in lowered_assistant for word in follow_up_markers):
-        lines.append(
-            f"Follow-up: {_bounded_memory_text(assistant, _MAX_COMPACT_LINE_CHARS)}"
-        )
+        lines.append(f"Follow-up: {_bounded_memory_text(assistant, _MAX_COMPACT_LINE_CHARS)}")
     return lines
 
 

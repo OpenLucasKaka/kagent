@@ -8,10 +8,30 @@ from kagent.utils import paths
 from kagent.utils.paths import (
     kagent_cache_dir,
     kagent_config_dir,
+    kagent_config_path,
     kagent_home,
     kagent_state_dir,
+    kagent_state_path,
     migrate_legacy_kagent_state,
 )
+
+
+def test_final_user_state_paths_migrate_then_resolve(tmp_path, monkeypatch):
+    env = {"HOME": str(tmp_path)}
+    calls = []
+    monkeypatch.setattr(paths, "migrate_legacy_kagent_state", calls.append)
+
+    assert kagent_config_path("provider.json", env) == (
+        tmp_path / ".kagent" / "config" / "provider.json"
+    )
+    assert kagent_state_path("history", env) == (tmp_path / ".kagent" / "state" / "history")
+    assert calls == [env, env]
+
+
+@pytest.mark.parametrize("relative_path", ["", ".", "../escape", "/absolute"])
+def test_final_user_state_paths_reject_non_relative_children(tmp_path, relative_path):
+    with pytest.raises(ValueError, match="relative"):
+        kagent_state_path(relative_path, {"HOME": str(tmp_path)})
 
 
 def test_default_kagent_home_uses_hidden_home_directory(tmp_path):

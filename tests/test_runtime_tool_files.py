@@ -1,13 +1,13 @@
 
 import pytest
 
-import kagent.runtime.patch_checkpoints as patch_checkpoints
 from kagent.runtime import file_transaction
 from kagent.runtime.patch_checkpoints import PatchCheckpointStore
 from kagent.runtime.tools import (
     default_runtime_tools,
     execute_runtime_tool,
 )
+from kagent.utils import paths as path_utils
 
 
 @pytest.fixture(autouse=True)
@@ -21,7 +21,7 @@ def test_patch_checkpoint_store_defaults_to_kagent_home_after_migration(
 ):
     calls = []
     monkeypatch.setattr(
-        patch_checkpoints,
+        path_utils,
         "migrate_legacy_kagent_state",
         lambda env: calls.append(env),
         raising=False,
@@ -40,7 +40,7 @@ def test_patch_checkpoint_store_explicit_override_skips_migration(
 ):
     explicit = tmp_path / "patch-state"
     monkeypatch.setattr(
-        patch_checkpoints,
+        path_utils,
         "migrate_legacy_kagent_state",
         lambda env: (_ for _ in ()).throw(AssertionError("migration called")),
         raising=False,

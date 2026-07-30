@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from typing import Any, Mapping
 
-from kagent.utils.paths import kagent_state_dir, migrate_legacy_kagent_state
+from kagent.utils.paths import kagent_state_path
 
 PENDING_APPROVAL_PATH_ENV_VAR = "KAGENT_PENDING_APPROVAL_PATH"
 _SCHEMA_VERSION = "1"
@@ -26,13 +26,10 @@ def default_pending_approval_path(
     configured = source.get(PENDING_APPROVAL_PATH_ENV_VAR, "").strip()
     if configured:
         return configured
-    migrate_legacy_kagent_state(source)
-    root = kagent_state_dir(source)
+    root = kagent_state_path("pending-approvals", source)
     workspace_root = Path.cwd() if workspace is None else Path(workspace)
-    identity = hashlib.sha256(
-        str(workspace_root.resolve()).encode("utf-8")
-    ).hexdigest()
-    return str(root / "pending-approvals" / f"{identity}.json")
+    identity = hashlib.sha256(str(workspace_root.resolve()).encode("utf-8")).hexdigest()
+    return str(root / f"{identity}.json")
 
 
 def load_pending_approval(path: str) -> dict[str, Any] | None:

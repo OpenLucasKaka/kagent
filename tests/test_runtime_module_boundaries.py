@@ -75,6 +75,19 @@ def test_source_ownership_keeps_checkpoint_contract_independent():
     assert "from kagent.runtime.tools import RuntimeToolSpec" not in checkpoint_state
 
 
+def test_provider_facade_and_patch_store_hide_private_implementation():
+    assert not Path("src/kagent/runtime/checkpoint_storage.py").exists()
+    violations = []
+    for path in Path("src/kagent").rglob("*.py"):
+        if path == Path("src/kagent/providers/llm.py"):
+            continue
+        if Path("src/kagent/providers/_llm") in path.parents:
+            continue
+        if "kagent.providers._llm" in path.read_text(encoding="utf-8"):
+            violations.append(str(path))
+    assert violations == []
+
+
 def test_single_action_graph_nodes_live_outside_runtime_agent_module():
     assert prepare_action_graph_node.__module__ == "kagent.runtime.action_graph"
     assert mark_action_graph_node.__module__ == "kagent.runtime.action_graph"
