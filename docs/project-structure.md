@@ -47,10 +47,10 @@ Kagent/
 └── tsconfig.json        TypeScript build configuration
 ```
 
-Most of `npm/lib/` is compiled output. The deliberate exception is
-`npm/lib/python-runner.js`, the authored low-level managed-runtime Module used
-before the TypeScript bundle can start Python. Caches, virtual environments,
-and egg metadata are also Implementation output, not source boundaries.
+Everything in `npm/lib/` is compiled output. The managed-runtime source lives
+in `npm/src/python-runner.ts` and is built before packaging like the rest of the
+Node Modules. Caches, virtual environments, and egg metadata are Implementation
+output, not source boundaries.
 
 ## Node and Ink Modules
 
@@ -79,7 +79,7 @@ types.
 
 The managed-runtime and release Modules sit below the launcher:
 
-- `npm/lib/python-runner.js` locates Python, prepares immutable cached
+- `npm/src/python-runner.ts` locates Python, prepares immutable cached
   environments, and starts Python entrypoints or Modules.
 - `npm/src/kagent-home.ts` resolves user-level state and cache paths.
 - `npm/src/update-manager.ts` maps release channels to npm distribution tags
@@ -223,9 +223,9 @@ change need, not file length alone. The strongest candidates are improving
 orchestration Locality inside `src/kagent/runtime/agent.py`, grouping private
 tool-domain Implementation inside `src/kagent/runtime/tools.py` without
 expanding its registry Interface, and tightening session-lifecycle Locality in
-`src/kagent/cli/stdio_runtime.py`. Moving the authored
-`npm/lib/python-runner.js` behind a typed source boundary is also worthwhile,
-but it should be its own tested migration because it controls runtime
+`src/kagent/cli/stdio_runtime.py`. The managed Python runner now has a typed
+source boundary; changes there must retain its focused path, permission,
+concurrency, identity, and publication tests because it controls runtime
 installation and secure filesystem operations. Each change should reduce
 caller knowledge or make an existing Seam deeper; it should not add another
 public layer.

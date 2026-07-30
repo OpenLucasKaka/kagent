@@ -8,8 +8,8 @@ const node_crypto_1 = require("node:crypto");
 const node_path_1 = __importDefault(require("node:path"));
 const node_readline_1 = __importDefault(require("node:readline"));
 const kagent_home_1 = require("./kagent-home");
+const python_runner_1 = require("./python-runner");
 const protocol_1 = require("./protocol");
-const pythonRunner = require("./python-runner");
 const APPROVAL_EXECUTION_INTERRUPTED_MESSAGE = "The approved action was interrupted and was not replayed because its side-effect state is uncertain.";
 function createRuntimeSessionClient() {
     const sessionId = (0, node_crypto_1.randomUUID)();
@@ -43,7 +43,7 @@ function createRuntimeSessionClient() {
         ready = false;
         let nextChild;
         try {
-            nextChild = pythonRunner.spawnPythonModule("kagent.cli.stdio_runtime", [], {
+            nextChild = (0, python_runner_1.spawnPythonModule)("kagent.cli.stdio_runtime", [], {
                 cwd: process.cwd(),
                 env: {
                     ...process.env,

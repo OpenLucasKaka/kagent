@@ -4,6 +4,11 @@ import path from "node:path";
 import readline from "node:readline";
 
 import {
+  readUpdateState,
+  runPythonEntrypoint,
+  writeUpdateState,
+} from "./python-runner";
+import {
   checkForUpdate,
   runUpgrade,
   type CheckForUpdateOptions,
@@ -15,14 +20,6 @@ import {
 
 type Writable = Pick<NodeJS.WritableStream, "write">;
 type ReadableTTY = Pick<NodeJS.ReadStream, "isTTY">;
-
-interface PythonRunner {
-  runPythonEntrypoint(commandName: string, args: string[]): void | Promise<void>;
-  _internals: {
-    readUpdateState(env?: NodeJS.ProcessEnv): unknown;
-    writeUpdateState(state: UpdateCheckState, env?: NodeJS.ProcessEnv): void;
-  };
-}
 
 interface InkRunner {
   runKagentInk(args: string[]): void | Promise<void>;
@@ -75,13 +72,12 @@ export async function launchKagent(
 
 function createDefaultDependencies(): LauncherDependencies {
   const root = packageRoot();
-  const runner = require("./python-runner") as PythonRunner;
   const ink = require("./ink-runner") as InkRunner;
   const env = process.env;
   const managerDeps = {
-    readState: async () => runner._internals.readUpdateState(env) as UpdateCheckState,
+    readState: async () => readUpdateState<UpdateCheckState>(env),
     writeState: async (state: UpdateCheckState) => {
-      runner._internals.writeUpdateState(state, env);
+      writeUpdateState(state, env);
     },
     runInstall: async (argv: readonly string[]) => {
       runChecked("npm", argv, root, env);
@@ -106,7 +102,7 @@ function createDefaultDependencies(): LauncherDependencies {
     }),
     promptUpdate: (info) => promptUpdate(info, process.stdin, process.stderr),
     runInk: (launchArgs) => ink.runKagentInk(launchArgs),
-    runPython: (launchArgs) => runner.runPythonEntrypoint("kagent", launchArgs),
+    runPython: (launchArgs) => runPythonEntrypoint("kagent", launchArgs),
     restart: (launchArgs) => restartEntrypoint(launchArgs, env),
     exit: (code) => { process.exitCode = code; },
   };

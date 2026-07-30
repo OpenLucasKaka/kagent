@@ -4,6 +4,7 @@ import path from "node:path";
 import readline from "node:readline";
 
 import { kagentStatePath } from "./kagent-home";
+import { spawnPythonModule } from "./python-runner";
 
 import {
   parseRuntimeProtocolLine,
@@ -21,15 +22,6 @@ import {
   type SteerRequest,
 } from "./protocol";
 
-type PythonRunner = {
-  spawnPythonModule(
-    moduleName: string,
-    args?: string[],
-    options?: { cwd?: string; env?: NodeJS.ProcessEnv },
-  ): ChildProcessWithoutNullStreams;
-};
-
-const pythonRunner = require("./python-runner") as PythonRunner;
 const APPROVAL_EXECUTION_INTERRUPTED_MESSAGE =
   "The approved action was interrupted and was not replayed because its side-effect state is uncertain.";
 
@@ -101,7 +93,7 @@ export function createRuntimeSessionClient(): RuntimeSessionClient {
     ready = false;
     let nextChild: ChildProcessWithoutNullStreams;
     try {
-      nextChild = pythonRunner.spawnPythonModule("kagent.cli.stdio_runtime", [], {
+      nextChild = spawnPythonModule("kagent.cli.stdio_runtime", [], {
         cwd: process.cwd(),
         env: {
           ...process.env,

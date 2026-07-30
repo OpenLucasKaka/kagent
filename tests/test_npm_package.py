@@ -53,6 +53,17 @@ def test_npm_package_exposes_standard_build_script():
     assert package_json["scripts"]["build"] == "npm run build:cli"
 
 
+def test_managed_python_runner_has_typed_source_and_generated_output():
+    source_path = Path("npm/src/python-runner.ts")
+
+    assert source_path.is_file()
+    source = source_path.read_text(encoding="utf-8")
+    assert "export function ensurePythonRuntime" in source
+    assert "export function spawnPythonModule" in source
+    assert "export function runPythonEntrypoint" in source
+    assert Path("npm/lib/python-runner.js").is_file()
+
+
 def test_python_package_requires_langgraph_runtime_context_support():
     pyproject = Path("pyproject.toml").read_text(encoding="utf-8")
 

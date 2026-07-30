@@ -8,6 +8,7 @@ const node_child_process_1 = __importDefault(require("node:child_process"));
 const node_fs_1 = __importDefault(require("node:fs"));
 const node_path_1 = __importDefault(require("node:path"));
 const node_readline_1 = __importDefault(require("node:readline"));
+const python_runner_1 = require("./python-runner");
 const update_manager_1 = require("./update-manager");
 async function launchKagent(args, overrides = {}) {
     const deps = { ...createDefaultDependencies(), ...overrides };
@@ -34,13 +35,12 @@ async function launchKagent(args, overrides = {}) {
 }
 function createDefaultDependencies() {
     const root = packageRoot();
-    const runner = require("./python-runner");
     const ink = require("./ink-runner");
     const env = process.env;
     const managerDeps = {
-        readState: async () => runner._internals.readUpdateState(env),
+        readState: async () => (0, python_runner_1.readUpdateState)(env),
         writeState: async (state) => {
-            runner._internals.writeUpdateState(state, env);
+            (0, python_runner_1.writeUpdateState)(state, env);
         },
         runInstall: async (argv) => {
             runChecked("npm", argv, root, env);
@@ -65,7 +65,7 @@ function createDefaultDependencies() {
         }),
         promptUpdate: (info) => promptUpdate(info, process.stdin, process.stderr),
         runInk: (launchArgs) => ink.runKagentInk(launchArgs),
-        runPython: (launchArgs) => runner.runPythonEntrypoint("kagent", launchArgs),
+        runPython: (launchArgs) => (0, python_runner_1.runPythonEntrypoint)("kagent", launchArgs),
         restart: (launchArgs) => restartEntrypoint(launchArgs, env),
         exit: (code) => { process.exitCode = code; },
     };
