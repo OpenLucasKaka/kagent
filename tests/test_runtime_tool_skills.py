@@ -1,3 +1,5 @@
+"""Verify skill registry behavior through the public tool facade."""
+
 from __future__ import annotations
 
 import json
