@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from kagent.cli.runtime_session import StdioRuntimeSession
 from kagent.runtime.action_graph import (
     execute_action_graph_node,
     mark_action_graph_node,
@@ -11,6 +12,13 @@ from kagent.runtime.checkpoint_state import (
     checkpoint_plan_projection,
     checkpoint_safe_value,
 )
+
+
+def test_stdio_module_is_transport_and_session_has_lifecycle_ownership():
+    assert StdioRuntimeSession.__module__ == "kagent.cli.runtime_session"
+    source = Path("src/kagent/cli/stdio_runtime.py").read_text(encoding="utf-8")
+    assert "threading.Thread" not in source
+    assert "class PendingApproval" not in source
 
 
 def test_source_ownership_keeps_checkpoint_contract_independent():

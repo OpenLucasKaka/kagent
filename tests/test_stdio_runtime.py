@@ -7,7 +7,7 @@ import threading
 import time
 
 import kagent.cli.pending_approval as pending_approval_store
-from kagent.cli import stdio_runtime
+from kagent.cli import runtime_session, stdio_runtime
 
 
 def _jsonl(stdout: str) -> list[dict[str, object]]:
@@ -135,7 +135,7 @@ def test_stdio_runtime_does_not_load_shared_memory_without_session_path(
     monkeypatch.delenv("KAGENT_HOME", raising=False)
     monkeypatch.delenv("KAGENT_SESSION_MEMORY_PATH", raising=False)
 
-    session = stdio_runtime.StdioRuntimeSession(io.StringIO())
+    session = runtime_session.StdioRuntimeSession(io.StringIO())
 
     assert session.memory_path == ""
     assert not session.memory
@@ -158,7 +158,7 @@ def test_stdio_runtime_does_not_scan_or_prune_orphan_approvals_on_startup(
 
     monkeypatch.setattr(pending_approval_store.os, "scandir", reject_directory_scan)
 
-    session = stdio_runtime.StdioRuntimeSession(
+    session = runtime_session.StdioRuntimeSession(
         io.StringIO(),
         memory_path=str(tmp_path / "memory.json"),
         pending_approval_path=str(current),
@@ -199,7 +199,7 @@ def test_stdio_runtime_reports_invalid_iteration_budget_without_crashing(tmp_pat
 
 def test_stdio_runtime_failed_completion_payload_includes_error_details(tmp_path):
     stream = io.StringIO()
-    session = stdio_runtime.StdioRuntimeSession(
+    session = runtime_session.StdioRuntimeSession(
         stream,
         memory_path=str(tmp_path / "memory.json"),
         pending_approval_path=str(tmp_path / "pending-approval.json"),
@@ -266,14 +266,14 @@ def test_stdio_runtime_sends_open_app_language_to_live_provider(
         }
 
     monkeypatch.setattr(
-        stdio_runtime,
+        runtime_session,
         "_provider_from_request",
         fake_provider_from_request,
     )
-    monkeypatch.setattr(stdio_runtime, "run_runtime_agent", fake_run_runtime_agent)
+    monkeypatch.setattr(runtime_session, "run_runtime_agent", fake_run_runtime_agent)
 
     stdout = io.StringIO()
-    session = stdio_runtime.StdioRuntimeSession(
+    session = runtime_session.StdioRuntimeSession(
         stdout,
         memory_path=str(tmp_path / "session-memory.json"),
         pending_approval_path=str(tmp_path / "pending.json"),
@@ -647,7 +647,7 @@ def test_stdio_runtime_reuses_and_persists_conversation_memory(monkeypatch, tmp_
             "goal": goal,
         }
 
-    monkeypatch.setattr(stdio_runtime, "run_runtime_agent", fake_run_runtime_agent)
+    monkeypatch.setattr(runtime_session, "run_runtime_agent", fake_run_runtime_agent)
     requests = [
         {"type": "run_request", "goal": "Call me kaka", "runtime_plan": "{}"},
         {"type": "run_request", "goal": "Who am I?", "runtime_plan": "{}"},
@@ -672,14 +672,14 @@ def test_stdio_runtime_auto_compacts_structured_memory_with_bounded_prompt(
     memory_path = tmp_path / "session-memory.json"
     monkeypatch.setenv("KAGENT_SESSION_MEMORY_PATH", str(memory_path))
     runtime_goals = []
-    run_runtime_agent = stdio_runtime.run_runtime_agent
+    run_runtime_agent = runtime_session.run_runtime_agent
 
     def recording_run_runtime_agent(goal, **kwargs):
         runtime_goals.append(goal)
         return run_runtime_agent(goal, **kwargs)
 
     monkeypatch.setattr(
-        stdio_runtime,
+        runtime_session,
         "run_runtime_agent",
         recording_run_runtime_agent,
     )
@@ -767,7 +767,7 @@ def test_stdio_runtime_resumes_pending_and_remaining_actions(monkeypatch, tmp_pa
             }
         return {"status": "done", "answer": "opened", "goal": goal}
 
-    monkeypatch.setattr(stdio_runtime, "run_runtime_agent", fake_run_runtime_agent)
+    monkeypatch.setattr(runtime_session, "run_runtime_agent", fake_run_runtime_agent)
     requests = [
         {"type": "run_request", "goal": "Open GitHub", "runtime_plan": "{}"},
         {
@@ -839,24 +839,24 @@ def test_stdio_runtime_returns_to_live_provider_after_replaying_approved_plan(
             "replayed_plan": replayed,
         }
 
-    monkeypatch.setattr(stdio_runtime, "run_runtime_agent", fake_run_runtime_agent)
+    monkeypatch.setattr(runtime_session, "run_runtime_agent", fake_run_runtime_agent)
     monkeypatch.setattr(
-        stdio_runtime,
+        runtime_session,
         "_provider_from_request",
         lambda _request, _config: live_provider,
     )
     monkeypatch.setattr(
-        stdio_runtime,
+        runtime_session,
         "missing_provider_config_fields",
         lambda _config: [],
     )
     monkeypatch.setattr(
-        stdio_runtime,
+        runtime_session,
         "build_llm_provider",
         lambda _config: live_provider,
     )
     stdout = io.StringIO()
-    session = stdio_runtime.StdioRuntimeSession(
+    session = runtime_session.StdioRuntimeSession(
         stdout,
         memory_path=str(tmp_path / "session-memory.json"),
         pending_approval_path=str(tmp_path / "pending.json"),
@@ -883,7 +883,7 @@ def test_stdio_runtime_returns_to_live_provider_after_replaying_approved_plan(
 
 
 def test_stdio_runtime_revert_approval_names_paths_without_internal_tool():
-    event = stdio_runtime._approval_event(
+    event = runtime_session._approval_event(
         {
             "id": "restore-1",
             "tool": "revert_patch",
@@ -910,7 +910,7 @@ def test_stdio_runtime_revert_approval_names_paths_without_internal_tool():
 def test_stdio_runtime_revert_approval_summarizes_and_exposes_all_paths():
     paths = [f"docs/file-{index}.md" for index in range(7)]
 
-    event = stdio_runtime._approval_event(
+    event = runtime_session._approval_event(
         {
             "id": "restore-1",
             "tool": "revert_patch",
@@ -947,7 +947,7 @@ def test_stdio_runtime_rejection_never_executes_pending_action(monkeypatch, tmp_
             "pending_approval": pending_action,
         }
 
-    monkeypatch.setattr(stdio_runtime, "run_runtime_agent", fake_run_runtime_agent)
+    monkeypatch.setattr(runtime_session, "run_runtime_agent", fake_run_runtime_agent)
     requests = [
         {"type": "run_request", "goal": "Open GitHub", "runtime_plan": "{}"},
         {
@@ -999,9 +999,9 @@ def test_stdio_runtime_cancels_active_run_cooperatively_and_reuses_session(
             "cancel_reason": "user requested cancellation",
         }
 
-    monkeypatch.setattr(stdio_runtime, "run_runtime_agent", fake_run_runtime_agent)
+    monkeypatch.setattr(runtime_session, "run_runtime_agent", fake_run_runtime_agent)
     stdout = io.StringIO()
-    session = stdio_runtime.StdioRuntimeSession(
+    session = runtime_session.StdioRuntimeSession(
         stdout,
         memory_path=str(tmp_path / "session-memory.json"),
     )
@@ -1065,9 +1065,9 @@ def test_stdio_runtime_streams_final_answer_progress(monkeypatch, tmp_path):
         sink({"type": "answer_completed"})
         return {"status": "done", "answer": "你好", "goal": goal}
 
-    monkeypatch.setattr(stdio_runtime, "run_runtime_agent", fake_run_runtime_agent)
+    monkeypatch.setattr(runtime_session, "run_runtime_agent", fake_run_runtime_agent)
     stdout = io.StringIO()
-    session = stdio_runtime.StdioRuntimeSession(
+    session = runtime_session.StdioRuntimeSession(
         stdout,
         memory_path=str(tmp_path / "session-memory.json"),
     )
@@ -1106,9 +1106,9 @@ def test_stdio_runtime_queues_latest_steering_instruction_for_active_run(
         consumed.append(kwargs["steering_buffer"].consume())
         return {"status": "done", "answer": "updated", "goal": goal}
 
-    monkeypatch.setattr(stdio_runtime, "run_runtime_agent", fake_run_runtime_agent)
+    monkeypatch.setattr(runtime_session, "run_runtime_agent", fake_run_runtime_agent)
     stdout = io.StringIO()
-    session = stdio_runtime.StdioRuntimeSession(
+    session = runtime_session.StdioRuntimeSession(
         stdout,
         memory_path=str(tmp_path / "session-memory.json"),
     )
@@ -1152,7 +1152,7 @@ def test_stdio_adapter_delivers_steering_before_active_run_completes(
             time.sleep(0.01)
         return {"status": "done", "answer": "updated", "goal": goal}
 
-    monkeypatch.setattr(stdio_runtime, "run_runtime_agent", fake_run_runtime_agent)
+    monkeypatch.setattr(runtime_session, "run_runtime_agent", fake_run_runtime_agent)
     stdin = io.StringIO(
         "".join(
             f"{json.dumps(request)}\n"
@@ -1173,7 +1173,7 @@ def test_stdio_adapter_delivers_steering_before_active_run_completes(
 
 def test_stdio_runtime_rejects_steering_without_active_run(tmp_path):
     stdout = io.StringIO()
-    session = stdio_runtime.StdioRuntimeSession(
+    session = runtime_session.StdioRuntimeSession(
         stdout,
         memory_path=str(tmp_path / "session-memory.json"),
     )
@@ -1204,9 +1204,9 @@ def test_stdio_runtime_remains_busy_until_terminal_event_is_flushed(
     def fake_run_runtime_agent(goal, **_kwargs):
         return {"status": "done", "answer": "finished", "goal": goal}
 
-    monkeypatch.setattr(stdio_runtime, "run_runtime_agent", fake_run_runtime_agent)
+    monkeypatch.setattr(runtime_session, "run_runtime_agent", fake_run_runtime_agent)
     stdout = BlockingCompletionStream()
-    session = stdio_runtime.StdioRuntimeSession(
+    session = runtime_session.StdioRuntimeSession(
         stdout,
         memory_path=str(tmp_path / "session-memory.json"),
     )
@@ -1241,7 +1241,7 @@ def test_stdio_runtime_flushes_worker_failure_before_shutdown(monkeypatch, tmp_p
     def fake_run_runtime_agent(_goal, **_kwargs):
         raise RuntimeError("worker failed")
 
-    monkeypatch.setattr(stdio_runtime, "run_runtime_agent", fake_run_runtime_agent)
+    monkeypatch.setattr(runtime_session, "run_runtime_agent", fake_run_runtime_agent)
     stdin = io.StringIO(
         json.dumps({"type": "run_request", "goal": "fail", "runtime_plan": "{}"})
         + "\n"
@@ -1259,7 +1259,7 @@ def test_stdio_runtime_flushes_worker_failure_before_shutdown(monkeypatch, tmp_p
 
 def test_stdio_runtime_rejects_cancel_without_active_run(tmp_path):
     stdout = io.StringIO()
-    session = stdio_runtime.StdioRuntimeSession(
+    session = runtime_session.StdioRuntimeSession(
         stdout,
         memory_path=str(tmp_path / "session-memory.json"),
     )
