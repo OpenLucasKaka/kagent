@@ -16,15 +16,15 @@ from kagent.runtime import (
 )
 from kagent.runtime import tools as runtime_tools
 from kagent.runtime.approval import build_resumable_plan
+from kagent.runtime.plan import (
+    MAX_ACTION_REASON_CHARS,
+    MAX_PLAN_ACTIONS,
+    MAX_PLAN_FINAL_ANSWER_CHARS,
+)
 from kagent.runtime.policy import RuntimePolicy
 from kagent.runtime.tools import (
     RuntimeToolSpec,
     default_runtime_tools,
-)
-from kagent.runtime.types import (
-    MAX_ACTION_REASON_CHARS,
-    MAX_PLAN_ACTIONS,
-    MAX_PLAN_FINAL_ANSWER_CHARS,
 )
 
 

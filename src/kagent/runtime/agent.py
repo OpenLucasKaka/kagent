@@ -25,6 +25,15 @@ from kagent.runtime.metadata import (
     validate_runtime_metadata,
     validate_runtime_tags,
 )
+from kagent.runtime.plan import (
+    MAX_ACTION_REASON_CHARS,
+    MAX_PLAN_ACTIONS,
+    MAX_PLAN_FINAL_ANSWER_CHARS,
+    AgentObservation,
+    materialize_available_dependency_input,
+    parse_agent_plan,
+    resolve_action_input,
+)
 from kagent.runtime.policy import RuntimePolicy
 from kagent.runtime.presentation import (
     project_runtime_presentation,
@@ -38,13 +47,6 @@ from kagent.runtime.tools import (
     default_runtime_tools,
     execute_runtime_tool,
     runtime_tool_metadata,
-)
-from kagent.runtime.types import (
-    MAX_ACTION_REASON_CHARS,
-    MAX_PLAN_ACTIONS,
-    MAX_PLAN_FINAL_ANSWER_CHARS,
-    AgentObservation,
-    parse_agent_plan,
 )
 
 RuntimeEventSink = checkpoint_state.RuntimeEventSink
@@ -1126,11 +1128,10 @@ def _run_runtime_agent_loop(
             resolution_started_at = _utc_timestamp()
             resolution_timer = time.perf_counter()
             try:
-                resolved_input = _resolve_dependency_input(
-                    action.input,
-                    action.depends_on,
+                resolved_input = resolve_action_input(
+                    action,
                     iteration_observations,
-                )
+                ).value
             except ValueError as exc:
                 resolution_timing = _timing_fields(
                     resolution_started_at,
@@ -1216,7 +1217,7 @@ def _run_runtime_agent_loop(
                     later_action = plan.actions[later_index]
                     try:
                         latest_plan["actions"][later_index]["input"] = (
-                            _materialize_available_dependency_input(
+                            materialize_available_dependency_input(
                                 later_action.input,
                                 iteration_observations,
                             )
@@ -1982,138 +1983,6 @@ def _action_dependency_event_metadata(
             if action_id in observations_by_action_id
         },
     }
-
-
-def _resolve_dependency_input(
-    value: Any,
-    depends_on: List[str],
-    observations_by_action_id: Dict[str, AgentObservation],
-) -> Dict[str, Any]:
-    reference_count = [0]
-    resolved = _resolve_dependency_value(
-        value,
-        set(depends_on),
-        observations_by_action_id,
-        reference_count=reference_count,
-        depth=0,
-    )
-    if not isinstance(resolved, dict):
-        raise ValueError("action input must resolve to an object")
-    return resolved
-
-
-def _materialize_available_dependency_input(
-    value: Any,
-    observations_by_action_id: Dict[str, AgentObservation],
-) -> Any:
-    if isinstance(value, list):
-        return [
-            _materialize_available_dependency_input(
-                item,
-                observations_by_action_id,
-            )
-            for item in value
-        ]
-    if not isinstance(value, dict):
-        return copy.deepcopy(value)
-    if "$from_action" in value:
-        action_id = value["$from_action"]
-        observation = observations_by_action_id.get(action_id)
-        if observation is None:
-            return copy.deepcopy(value)
-        if observation.status != "ok":
-            raise ValueError(f"dependency did not complete successfully: {action_id}")
-        return copy.deepcopy(
-            _resolve_json_pointer(
-                observation.output,
-                value["pointer"],
-                action_id=action_id,
-            )
-        )
-    return {
-        key: _materialize_available_dependency_input(
-            item,
-            observations_by_action_id,
-        )
-        for key, item in value.items()
-    }
-
-
-def _resolve_dependency_value(
-    value: Any,
-    declared_dependencies: Set[str],
-    observations_by_action_id: Dict[str, AgentObservation],
-    *,
-    reference_count: List[int],
-    depth: int,
-) -> Any:
-    if depth > 20:
-        raise ValueError("dependency input nesting exceeds 20 levels")
-    if isinstance(value, list):
-        return [
-            _resolve_dependency_value(
-                item,
-                declared_dependencies,
-                observations_by_action_id,
-                reference_count=reference_count,
-                depth=depth + 1,
-            )
-            for item in value
-        ]
-    if not isinstance(value, dict):
-        return copy.deepcopy(value)
-    if "$from_action" in value:
-        if set(value) != {"$from_action", "pointer"}:
-            raise ValueError(
-                "dependency reference must contain only $from_action and pointer"
-            )
-        reference_count[0] += 1
-        if reference_count[0] > 50:
-            raise ValueError("action input contains more than 50 dependency references")
-        action_id = value.get("$from_action")
-        pointer = value.get("pointer")
-        if not isinstance(action_id, str) or action_id not in declared_dependencies:
-            raise ValueError("dependency reference must name a declared dependency")
-        if not isinstance(pointer, str):
-            raise ValueError("dependency reference pointer must be a string")
-        observation = observations_by_action_id.get(action_id)
-        if observation is None or observation.status != "ok":
-            raise ValueError(f"dependency did not complete successfully: {action_id}")
-        return copy.deepcopy(
-            _resolve_json_pointer(observation.output, pointer, action_id=action_id)
-        )
-    return {
-        key: _resolve_dependency_value(
-            item,
-            declared_dependencies,
-            observations_by_action_id,
-            reference_count=reference_count,
-            depth=depth + 1,
-        )
-        for key, item in value.items()
-    }
-
-
-def _resolve_json_pointer(value: Any, pointer: str, *, action_id: str) -> Any:
-    if pointer == "":
-        return value
-    if not pointer.startswith("/"):
-        raise ValueError("dependency reference pointer must be empty or start with /")
-    current = value
-    for raw_part in pointer[1:].split("/"):
-        part = raw_part.replace("~1", "/").replace("~0", "~")
-        if isinstance(current, dict) and part in current:
-            current = current[part]
-            continue
-        if isinstance(current, list) and part.isdigit():
-            index = int(part)
-            if index < len(current):
-                current = current[index]
-                continue
-        raise ValueError(
-            f"dependency pointer does not exist: {action_id}{pointer}"
-        )
-    return current
 
 
 def _last_failed_observation(

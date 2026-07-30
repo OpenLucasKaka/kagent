@@ -20,11 +20,11 @@ from kagent.runtime.patch_checkpoints import (
     PatchCheckpointStore,
     commit_checkpointed_text_changes,
 )
+from kagent.runtime.plan import AgentObservation
 from kagent.runtime.policy import RuntimePolicy
 from kagent.runtime.sandbox import run_shell_sandboxed
 from kagent.runtime.skills import RuntimeSkillRegistry
 from kagent.runtime.task_state import TASK_EVENTS, TASK_STATES, TaskStateMachine
-from kagent.runtime.types import AgentObservation
 from kagent.runtime.workspace import VIRTUAL_WORKSPACE_KINDS, RuntimeWorkspace
 
 RuntimeToolHandler = Callable[[Dict[str, Any]], Dict[str, Any]]

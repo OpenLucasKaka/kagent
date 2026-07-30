@@ -2,12 +2,39 @@ import json
 
 import pytest
 
-from kagent.runtime.types import (
+from kagent.runtime.plan import (
     MAX_ACTION_REASON_CHARS,
     MAX_PLAN_ACTIONS,
     MAX_PLAN_FINAL_ANSWER_CHARS,
+    AgentAction,
+    AgentObservation,
     parse_agent_plan,
+    resolve_action_input,
 )
+
+
+def test_resolve_action_input_walks_nested_lists_and_json_pointer_escapes():
+    action = AgentAction(
+        id="write",
+        tool="note",
+        input={
+            "items": [
+                {"$from_action": "read", "pointer": "/items/0/a~1b~0c"}
+            ]
+        },
+        depends_on=["read"],
+    )
+    observation = AgentObservation(
+        action_id="read",
+        tool="read_file",
+        status="ok",
+        output={"items": [{"a/b~c": "kagent"}]},
+    )
+
+    resolved = resolve_action_input(action, {"read": observation})
+
+    assert resolved.value == {"items": ["kagent"]}
+    assert resolved.dependency_ids == ["read"]
 
 
 def test_parse_agent_plan_accepts_strict_action_json():

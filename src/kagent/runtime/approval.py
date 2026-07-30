@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict
 
-from kagent.runtime.types import parse_agent_plan
+from kagent.runtime.plan import parse_agent_plan
 
 
 def build_resumable_plan(

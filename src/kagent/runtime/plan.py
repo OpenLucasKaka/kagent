@@ -1,8 +1,16 @@
+"""Own plan parsing and every dependency-input rule used by the runtime.
+
+Planner output enters through :func:`parse_agent_plan`; execution resolves an
+``AgentAction`` through :func:`resolve_action_input`. Keeping JSON Pointer and
+dependency validation here prevents the run loop from carrying plan internals.
+"""
+
 from __future__ import annotations
 
+import copy
 import json
 from dataclasses import dataclass, field
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Mapping
 
 MAX_PLAN_ACTIONS = 50
 MAX_ACTION_REASON_CHARS = 2000
@@ -75,6 +83,61 @@ class AgentObservation:
         if self.duration_seconds:
             payload["duration_seconds"] = self.duration_seconds
         return payload
+
+
+@dataclass(frozen=True)
+class ResolvedActionInput:
+    value: Dict[str, Any]
+    dependency_ids: List[str]
+
+
+def resolve_action_input(
+    action: AgentAction,
+    observations: Mapping[str, AgentObservation],
+) -> ResolvedActionInput:
+    reference_count = [0]
+    resolved = _resolve_dependency_value(
+        action.input,
+        set(action.depends_on),
+        observations,
+        reference_count=reference_count,
+        depth=0,
+    )
+    if not isinstance(resolved, dict):
+        raise ValueError("action input must resolve to an object")
+    return ResolvedActionInput(value=resolved, dependency_ids=list(action.depends_on))
+
+
+def materialize_available_dependency_input(
+    value: Any,
+    observations: Mapping[str, AgentObservation],
+) -> Any:
+    """Replace references whose observations exist, preserving future ones."""
+    if isinstance(value, list):
+        return [
+            materialize_available_dependency_input(item, observations)
+            for item in value
+        ]
+    if not isinstance(value, dict):
+        return copy.deepcopy(value)
+    if "$from_action" in value:
+        action_id = value["$from_action"]
+        observation = observations.get(action_id)
+        if observation is None:
+            return copy.deepcopy(value)
+        if observation.status != "ok":
+            raise ValueError(f"dependency did not complete successfully: {action_id}")
+        return copy.deepcopy(
+            _resolve_json_pointer(
+                observation.output,
+                value["pointer"],
+                action_id=action_id,
+            )
+        )
+    return {
+        key: materialize_available_dependency_input(item, observations)
+        for key, item in value.items()
+    }
 
 
 def parse_agent_plan(text: str) -> AgentPlan:
@@ -238,3 +301,78 @@ def _validate_dependency_references(
             depth=depth + 1,
             reference_count=active_reference_count,
         )
+
+
+def _resolve_dependency_value(
+    value: Any,
+    declared_dependencies: set[str],
+    observations: Mapping[str, AgentObservation],
+    *,
+    reference_count: List[int],
+    depth: int,
+) -> Any:
+    if depth > 20:
+        raise ValueError("dependency input nesting exceeds 20 levels")
+    if isinstance(value, list):
+        return [
+            _resolve_dependency_value(
+                item,
+                declared_dependencies,
+                observations,
+                reference_count=reference_count,
+                depth=depth + 1,
+            )
+            for item in value
+        ]
+    if not isinstance(value, dict):
+        return copy.deepcopy(value)
+    if "$from_action" in value:
+        if set(value) != {"$from_action", "pointer"}:
+            raise ValueError(
+                "dependency reference must contain only $from_action and pointer"
+            )
+        reference_count[0] += 1
+        if reference_count[0] > 50:
+            raise ValueError("action input contains more than 50 dependency references")
+        action_id = value.get("$from_action")
+        pointer = value.get("pointer")
+        if not isinstance(action_id, str) or action_id not in declared_dependencies:
+            raise ValueError("dependency reference must name a declared dependency")
+        if not isinstance(pointer, str):
+            raise ValueError("dependency reference pointer must be a string")
+        observation = observations.get(action_id)
+        if observation is None or observation.status != "ok":
+            raise ValueError(f"dependency did not complete successfully: {action_id}")
+        return copy.deepcopy(
+            _resolve_json_pointer(observation.output, pointer, action_id=action_id)
+        )
+    return {
+        key: _resolve_dependency_value(
+            item,
+            declared_dependencies,
+            observations,
+            reference_count=reference_count,
+            depth=depth + 1,
+        )
+        for key, item in value.items()
+    }
+
+
+def _resolve_json_pointer(value: Any, pointer: str, *, action_id: str) -> Any:
+    if pointer == "":
+        return value
+    if not pointer.startswith("/"):
+        raise ValueError("dependency reference pointer must be empty or start with /")
+    current = value
+    for raw_part in pointer[1:].split("/"):
+        part = raw_part.replace("~1", "/").replace("~0", "~")
+        if isinstance(current, dict) and part in current:
+            current = current[part]
+            continue
+        if isinstance(current, list) and part.isdigit():
+            index = int(part)
+            if index < len(current):
+                current = current[index]
+                continue
+        raise ValueError(f"dependency pointer does not exist: {action_id}{pointer}")
+    return current

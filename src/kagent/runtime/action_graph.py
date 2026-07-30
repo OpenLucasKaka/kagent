@@ -15,13 +15,13 @@ from kagent.runtime.checkpoint_state import (
     timing_fields,
     utc_timestamp,
 )
+from kagent.runtime.plan import AgentObservation, parse_agent_plan
 from kagent.runtime.policy import RuntimePolicy
 from kagent.runtime.presentation import (
     project_runtime_presentation,
     project_runtime_start_presentation,
 )
 from kagent.runtime.tools import default_runtime_tools, execute_runtime_tool
-from kagent.runtime.types import AgentObservation, parse_agent_plan
 
 
 def route_after_planner(state: RuntimeGraphState) -> str:
